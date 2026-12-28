@@ -1,6 +1,7 @@
 import type {
   IpcResponse,
   LoadResult,
+  PlayerApi,
   PlayerEvent,
   PlaybackFailure,
   PlaybackContext,
@@ -8,7 +9,13 @@ import type {
   ShuffleMode,
   Track,
 } from "@shared/types/player";
-import { AUTOMIX_LOOKAHEAD_MS, TRANSITION_LOOKAHEAD_MS } from "@shared/constants/playback";
+import {
+  AUTOMIX_LOOKAHEAD_MS,
+  PLAYBACK_SPEED_DEFAULT,
+  PLAYBACK_SPEED_EPSILON,
+  TRANSITION_LOOKAHEAD_MS,
+  normalizePlaybackSpeed,
+} from "@shared/constants/playback";
 import type { PlaybackTransitionMode } from "@shared/types/automix";
 import type { TagEditRequest, TagWriteOutcome } from "@shared/types/tagEditor";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
@@ -30,6 +37,7 @@ import * as autoClose from "@/services/autoClose";
 import * as cacheScheduler from "@/services/cacheScheduler";
 import { getDeviceVolume, setDeviceVolume } from "@/services/deviceVolume";
 import { resolveTrackSource, type ResolvedTrackSource } from "@/services/audioSource";
+import { fetchTrackSpeed, getCachedTrackSpeed } from "@/services/trackSpeed";
 import {
   consumePreloadedTrack,
   disposeNextTrackPreload,
@@ -106,6 +114,10 @@ let activeTransition: ActiveTransition | undefined;
 let lastLoggedTransitionId: string | null = null;
 /** 连续播放失败计数，实际播放推进后重置 */
 let consecutiveFailures = 0;
+/** 会话倍速更新代数、在途目标与在途承诺，防止并发切歌或失败时状态错乱 */
+let speedRevision = 0;
+let inFlightSpeedTarget: number | null = null;
+let inFlightSpeedPromise: Promise<boolean> | null = null;
 /** 连续失败硬上限 */
 const MAX_CONSECUTIVE_FAILURES = 5;
 /** 失败后跳下一首的节流延迟（毫秒） */
@@ -183,6 +195,8 @@ export const load = async (
   const status = useStatusStore();
   const token = ++loadToken;
   const revision = intentRevision;
+  const speedRevAtLoad = speedRevision;
+  const hadInFlightSpeedAtLoad = inFlightSpeedTarget !== null;
   const pending: NonNullable<typeof pendingLoad> = {};
   pendingLoad = pending;
   // 切歌即清空 AB 循环（per-song 状态）
@@ -247,7 +261,14 @@ export const load = async (
       playback.setDuration(dur);
       playback.setPlaying(status.state === "playing");
       if (result.data.playback) {
-        status.speed = result.data.playback.speed;
+        if (
+          !hadInFlightSpeedAtLoad &&
+          speedRevision === speedRevAtLoad &&
+          inFlightSpeedTarget === null
+        ) {
+          status.speed = result.data.playback.speed;
+          playback.setSpeed(result.data.playback.speed);
+        }
         status.position = options.transitionResult
           ? playback.getCurrentTime()
           : playback.setCurrentTime(result.data.playback.position, { force: true });
@@ -429,7 +450,7 @@ const loadTrack = async (
     return;
   }
   const myToken = invalidatePlaybackOperation();
-  const { transitionResult, restart } = options;
+  const { transitionResult, restart, preservePlayback } = options;
   playRequested = autoPlay;
   stoppedByUser = false;
   activeSourceProvider = undefined;
@@ -446,6 +467,32 @@ const loadTrack = async (
   if (!transitionResult && !preloaded?.preparedId) void window.api.player.stop();
   const status = useStatusStore();
   try {
+    // 普通切歌路径：在加载音源前应用记忆倍速或回落 1.0；命中缓存或缺失查询 API 时保持同步执行
+    if (!transitionResult && !restart && !preservePlayback) {
+      const playerApi = window.api?.player as Partial<PlayerApi> | undefined;
+      const cachedSpeed = getCachedTrackSpeed(track);
+      const targetSpeed =
+        cachedSpeed !== undefined || !playerApi?.getTrackSpeed
+          ? (cachedSpeed ?? PLAYBACK_SPEED_DEFAULT)
+          : ((await fetchTrackSpeed(track)) ?? PLAYBACK_SPEED_DEFAULT);
+      if (myToken !== trackToken) return;
+      if (inFlightSpeedTarget !== null) {
+        if (Math.abs(inFlightSpeedTarget - targetSpeed) < PLAYBACK_SPEED_EPSILON) {
+          const settled = inFlightSpeedPromise ? await inFlightSpeedPromise : false;
+          if (myToken !== trackToken) return;
+          if (!settled || Math.abs(status.speed - targetSpeed) >= PLAYBACK_SPEED_EPSILON) {
+            await setSpeed(targetSpeed);
+            if (myToken !== trackToken) return;
+          }
+        } else {
+          await setSpeed(targetSpeed);
+          if (myToken !== trackToken) return;
+        }
+      } else if (Math.abs(status.speed - targetSpeed) >= PLAYBACK_SPEED_EPSILON) {
+        await setSpeed(targetSpeed);
+        if (myToken !== trackToken) return;
+      }
+    }
     const loaded = await loadTrackSourceWithFallback(track, {
       ...options,
       context,
@@ -851,17 +898,44 @@ export const setVolume = async (vol: number): Promise<void> => {
 };
 
 /**
- * 设置播放速度
+ * 设置当前会话的播放速度，不写入单曲记忆库
  * @param v - 速度（0.5 ~ 2.0）
+ * @returns 原生倍速设置是否生效
  */
-export const setSpeed = async (v: number): Promise<void> => {
-  const safe = Number.isFinite(v) ? Math.max(0.5, Math.min(2.0, v)) : 1.0;
-  const result = await window.api.player.setSpeed(safe);
-  if (result.success) {
+export const setSpeed = (v: number): Promise<boolean> => {
+  const safe = normalizePlaybackSpeed(v) ?? PLAYBACK_SPEED_DEFAULT;
+  const revision = ++speedRevision;
+  const setSpeedApi = (window.api?.player as Partial<PlayerApi> | undefined)?.setSpeed;
+  if (!setSpeedApi) {
+    inFlightSpeedTarget = null;
+    inFlightSpeedPromise = null;
     useStatusStore().speed = safe;
-    // 同步给 playback 时间源，让墙钟插值正确换算到源时间
     playback.setSpeed(safe);
+    return Promise.resolve(true);
   }
+  inFlightSpeedTarget = safe;
+  const task = (async (): Promise<boolean> => {
+    try {
+      const result = await setSpeedApi(safe);
+      if (revision !== speedRevision) return false;
+      if (result.success) {
+        useStatusStore().speed = safe;
+        // 同步给 playback 时间源，让墙钟插值正确换算到源时间
+        playback.setSpeed(safe);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      if (revision === speedRevision) {
+        inFlightSpeedTarget = null;
+        inFlightSpeedPromise = null;
+      }
+    }
+  })();
+  inFlightSpeedPromise = task;
+  return task;
 };
 
 /**
@@ -1142,6 +1216,19 @@ export const trySmartTransition = async (
   });
   if (!candidate) return;
   const slot = peekPreparedTrack(candidate.track);
+  // 同步比对当前与下一曲目标倍速，异速时跳过原生无缝/交叉交接，留待曲尾常规切歌切换倍速
+  const playerApi = window.api?.player as Partial<PlayerApi> | undefined;
+  const currentTargetSpeed = inFlightSpeedTarget ?? status.speed;
+  const cachedNextSpeed = getCachedTrackSpeed(candidate.track);
+  const nextTargetSpeed =
+    cachedNextSpeed !== undefined
+      ? (cachedNextSpeed ?? PLAYBACK_SPEED_DEFAULT)
+      : slot?.trackSpeed !== undefined
+        ? slot.trackSpeed
+        : playerApi?.getTrackSpeed
+          ? PLAYBACK_SPEED_DEFAULT
+          : currentTargetSpeed;
+  if (Math.abs(nextTargetSpeed - currentTargetSpeed) >= PLAYBACK_SPEED_EPSILON) return;
   const autoMix = settings.player.transitionMode === "automix" && slot?.autoMixStartMs != null;
   const transitionModeArg: PlaybackTransitionMode | undefined = autoMix
     ? "automix"
@@ -1153,7 +1240,7 @@ export const trySmartTransition = async (
     (!autoMix &&
       settings.player.transitionMode === "automix" &&
       !settings.player.automixCrossfadeFallback) ||
-    (autoMix && (Math.abs(status.speed - 1) >= 0.0001 || status.pitch !== 0)) ||
+    (autoMix && (Math.abs(currentTargetSpeed - 1) >= 0.0001 || status.pitch !== 0)) ||
     (!autoMix &&
       !gapless &&
       remainingWallMs > TRANSITION_LOOKAHEAD_MS[settings.player.transitionPreference])
@@ -1561,6 +1648,9 @@ export const initPlayer = async (): Promise<void> => {
   // 恢复上次的音量和播放模式到主进程
   await window.api.player.setVolume(status.volume);
   syncPlayMode();
+  // 恢复当前曲目的记忆倍速，空队列或无记忆时对齐 1.0
+  const initialTrackSpeed = status.currentTrack ? await fetchTrackSpeed(status.currentTrack) : null;
+  await setSpeed(initialTrackSpeed ?? PLAYBACK_SPEED_DEFAULT);
   const { loudnessNormalization, equalizer } = settings.system.player;
   // 应用音量均衡配置
   await window.api.player.setNormalizationEnabled(loudnessNormalization ?? false);
@@ -1633,6 +1723,29 @@ export const restoreLastTrack = async (): Promise<void> => {
   media.setPlaybackContext(status.currentPlaybackContext);
   lyricLoader.beginLoad();
   try {
+    const playerApi = window.api?.player as Partial<PlayerApi> | undefined;
+    const cachedSpeed = getCachedTrackSpeed(lastTrack);
+    const targetSpeed =
+      cachedSpeed !== undefined || !playerApi?.getTrackSpeed
+        ? (cachedSpeed ?? PLAYBACK_SPEED_DEFAULT)
+        : ((await fetchTrackSpeed(lastTrack)) ?? PLAYBACK_SPEED_DEFAULT);
+    if (token !== trackToken) return;
+    if (inFlightSpeedTarget !== null) {
+      if (Math.abs(inFlightSpeedTarget - targetSpeed) < PLAYBACK_SPEED_EPSILON) {
+        const settled = inFlightSpeedPromise ? await inFlightSpeedPromise : false;
+        if (token !== trackToken) return;
+        if (!settled || Math.abs(status.speed - targetSpeed) >= PLAYBACK_SPEED_EPSILON) {
+          await setSpeed(targetSpeed);
+          if (token !== trackToken) return;
+        }
+      } else {
+        await setSpeed(targetSpeed);
+        if (token !== trackToken) return;
+      }
+    } else if (Math.abs(status.speed - targetSpeed) >= PLAYBACK_SPEED_EPSILON) {
+      await setSpeed(targetSpeed);
+      if (token !== trackToken) return;
+    }
     const loaded = await loadTrackSourceWithFallback(lastTrack, {
       context: status.currentPlaybackContext,
       startPosition:

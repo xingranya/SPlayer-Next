@@ -5,6 +5,7 @@ import { dialog } from "@/composables/useDialog";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useSettingsStore } from "@/stores/settings";
 import { useThemeStore } from "@/stores/theme";
+import { clearAllTrackSpeeds } from "@/services/trackSpeed";
 import { APP_VERSION } from "@/utils/config";
 
 defineOptions({ inheritAttrs: false });
@@ -141,6 +142,7 @@ const handleReset = async (key: "resetSettings" | "resetAll"): Promise<void> => 
       ),
     );
     await usePlaylistStore().clear();
+    await clearAllTrackSpeeds();
   }
   for (const store of Object.values(preferenceStores)) {
     store.$reset();

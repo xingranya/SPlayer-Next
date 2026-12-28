@@ -193,6 +193,7 @@
   "speed": {
     "title": "播放速度",
     "speed": "速度",
+    "rememberTrack": "记住这首歌的倍速",
     "pitchSync": "音调同步",
     "pitchSyncTip": "变速时保持原音调",
     "pitch": "音调",

@@ -14,7 +14,8 @@ import { usePluginsStore } from "@/stores/plugins";
 import { useMediaStore } from "@/stores/media";
 import * as queue from "@/stores/queue";
 import { isAutoMixReady, connectAutoMixComponents } from "@/services/automix";
-import { AUTOMIX_ARM_LEAD_MS } from "@shared/constants/playback";
+import { fetchTrackSpeed } from "@/services/trackSpeed";
+import { AUTOMIX_ARM_LEAD_MS, PLAYBACK_SPEED_DEFAULT } from "@shared/constants/playback";
 
 /** 预载结果 */
 export interface NextTrackPreloadResult {
@@ -23,6 +24,8 @@ export interface NextTrackPreloadResult {
   preparedId?: string;
   /** 仅在 AutoMix 就绪时存在，使用当前曲的展示时间轴 */
   autoMixStartMs?: number;
+  /** 目标曲目记住的播放倍速，无记忆时为默认倍速 1.0 */
+  trackSpeed?: number;
   source: ResolvedTrackSource | null;
   contextKey: string;
 }
@@ -279,6 +282,8 @@ export const scheduleNextTrackPreload = (): void => {
       if (candidateTrack.cover) {
         void preloadCover(candidateTrack.cover);
       }
+      // 并行查询下一曲记忆倍速与音源解析，保证异速时仍可预载音源与 PCM 槽位供常规切歌复用
+      const trackSpeedPromise = fetchTrackSpeed(candidateTrack);
       // 音源预拉取
       let source = await resolveTrackSource(candidateTrack, {
         silent: true,
@@ -315,12 +320,15 @@ export const scheduleNextTrackPreload = (): void => {
         if (token !== currentToken) return;
         nativePreloadId = null;
       }
+      const savedSpeed = await trackSpeedPromise;
+      if (token !== currentToken) return;
       cachedResult = {
         trackId: candidateTrack.id,
         source,
         contextKey,
         preparedId,
         autoMixStartMs,
+        trackSpeed: savedSpeed ?? PLAYBACK_SPEED_DEFAULT,
       };
     } catch (err) {
       if (token !== currentToken) return;

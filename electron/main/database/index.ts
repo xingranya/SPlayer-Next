@@ -254,6 +254,12 @@ export const initDatabase = (): void => {
     CREATE INDEX IF NOT EXISTS idx_remote_playlists_generation
       ON remote_playlists(server_id, generation);
 
+    CREATE TABLE IF NOT EXISTS track_playback_speed (
+      track_key TEXT PRIMARY KEY,
+      speed REAL NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
   `);
   migrate(db);
   libraryLog.info(`数据库已初始化: ${dbPath}`);

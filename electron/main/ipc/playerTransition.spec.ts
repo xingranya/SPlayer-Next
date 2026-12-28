@@ -67,6 +67,12 @@ vi.mock("@main/services/engine", () => {
 vi.mock("@main/services/playerControl", () => ({
   playerControl: { syncQueueIndex: vi.fn() },
 }));
+vi.mock("@main/database/trackSpeed", () => ({
+  getTrackSpeed: vi.fn(),
+  setTrackSpeed: vi.fn(),
+  deleteTrackSpeed: vi.fn(),
+  clearTrackSpeeds: vi.fn(),
+}));
 vi.mock("@main/utils/paths", () => ({ vocalModelDir: "model" }));
 vi.mock("@main/services/vocalBalance/assets", () => ({
   hasVocalModels: async () => true,

@@ -193,6 +193,7 @@
   "speed": {
     "title": "Playback Speed",
     "speed": "Speed",
+    "rememberTrack": "Remember speed for this track",
     "pitchSync": "Preserve pitch",
     "pitchSyncTip": "Keep original pitch when changing speed",
     "pitch": "Pitch",

@@ -166,6 +166,13 @@ export interface PlaybackQueueItem {
   context?: PlaybackContext;
 }
 
+/** 单曲倍速存储所需的最小曲目身份 */
+export interface TrackSpeedTarget {
+  id: string;
+  source: TrackSource;
+  plugin?: Pick<NonNullable<Track["plugin"]>, "pluginId">;
+}
+
 /** 歌曲详细信息 */
 export interface TrackDetail {
   quality: AudioQuality;
@@ -424,6 +431,14 @@ export interface PlayerApi {
   setPreampGain: (preampDb: number) => Promise<IpcResponse>;
   /** 设置播放速度（0.5 ~ 2.0） */
   setSpeed: (speed: number) => Promise<IpcResponse>;
+  /** 读取单曲记忆播放倍速，未记住时返回 null */
+  getTrackSpeed: (track: TrackSpeedTarget) => Promise<IpcResponse<number | null>>;
+  /** 保存单曲记忆播放倍速（1.0 视为删除记录） */
+  setTrackSpeed: (track: TrackSpeedTarget, speed: number) => Promise<IpcResponse>;
+  /** 删除单曲记忆播放倍速 */
+  deleteTrackSpeed: (track: TrackSpeedTarget) => Promise<IpcResponse>;
+  /** 清空全部单曲记忆播放倍速 */
+  clearTrackSpeeds: () => Promise<IpcResponse>;
   /** 设置音调偏移（半音 -12 ~ 12） */
   setPitch: (semitones: number) => Promise<IpcResponse>;
   /** 设置"音调同步"开关（true = 变速保音调） */

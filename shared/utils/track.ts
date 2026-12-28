@@ -1,4 +1,4 @@
-import type { Artist } from "../types/player";
+import type { Artist, TrackSpeedTarget } from "../types/player";
 
 /**
  * 获取有效的歌手记录
@@ -18,3 +18,22 @@ export const formatArtists = (artists?: Artist[], separator = " / "): string =>
   getValidArtists(artists)
     .map((artist) => artist.name.trim())
     .join(separator);
+
+/**
+ * 构建单曲倍速持久化使用的全局唯一键
+ * @param track - 曲目身份信息
+ * @returns 全局唯一的曲目存储键
+ */
+export const buildTrackSpeedKey = (track: TrackSpeedTarget): string =>
+  `${track.source}:${track.source === "plugin" ? `${track.plugin?.pluginId ?? ""}:` : ""}${track.id}`;
+
+/**
+ * 提取单曲倍速持久化所需的纯对象身份，避免跨 IPC 传递响应式代理或无关大字段
+ * @param track - 曲目身份信息
+ * @returns 纯对象形式的曲目身份
+ */
+export const toTrackSpeedTarget = (track: TrackSpeedTarget): TrackSpeedTarget => ({
+  id: track.id,
+  source: track.source,
+  ...(track.source === "plugin" ? { plugin: { pluginId: track.plugin?.pluginId ?? "" } } : {}),
+});

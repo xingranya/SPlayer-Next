@@ -47,6 +47,12 @@ import * as songCache from "@main/services/songCache";
 import { parseArtists, parseAlbum, formatArtists, artistNames } from "@main/utils/metadata";
 import { playerLog } from "@main/utils/logger";
 import { updatePowerBlocker, releasePowerBlocker } from "@main/utils/powerBlocker";
+import {
+  clearTrackSpeeds,
+  deleteTrackSpeed,
+  getTrackSpeed,
+  setTrackSpeed,
+} from "@main/database/trackSpeed";
 import { ErrorCode } from "@shared/types/errors";
 import type {
   Artist,
@@ -54,6 +60,7 @@ import type {
   RepeatMode,
   ShuffleMode,
   PlayerState,
+  TrackSpeedTarget,
   TransitionPreference,
   PreparedTrackResult,
 } from "@shared/types/player";
@@ -972,6 +979,45 @@ export const registerPlayerIpc = (): void => {
       getPlayer().setSpeed(speed);
       mediaService.setRate(speed);
       nowPlaying.onSpeedChange(speed);
+      return { success: true };
+    } catch (error) {
+      return fail(ErrorCode.UNKNOWN, error);
+    }
+  });
+
+  // 读取单曲记忆播放倍速
+  ipcMain.handle("player:getTrackSpeed", (_event, track: TrackSpeedTarget) => {
+    try {
+      return { success: true, data: getTrackSpeed(track) };
+    } catch (error) {
+      return fail(ErrorCode.UNKNOWN, error);
+    }
+  });
+
+  // 保存单曲记忆播放倍速
+  ipcMain.handle("player:setTrackSpeed", (_event, track: TrackSpeedTarget, speed: number) => {
+    try {
+      if (!setTrackSpeed(track, speed)) return fail(ErrorCode.UNKNOWN);
+      return { success: true };
+    } catch (error) {
+      return fail(ErrorCode.UNKNOWN, error);
+    }
+  });
+
+  // 删除单曲记忆播放倍速
+  ipcMain.handle("player:deleteTrackSpeed", (_event, track: TrackSpeedTarget) => {
+    try {
+      deleteTrackSpeed(track);
+      return { success: true };
+    } catch (error) {
+      return fail(ErrorCode.UNKNOWN, error);
+    }
+  });
+
+  // 清空全部单曲记忆播放倍速
+  ipcMain.handle("player:clearTrackSpeeds", () => {
+    try {
+      clearTrackSpeeds();
       return { success: true };
     } catch (error) {
       return fail(ErrorCode.UNKNOWN, error);

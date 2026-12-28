@@ -25,6 +25,7 @@ import type {
   LoadOptions,
   Track,
   TrackSource,
+  TrackSpeedTarget,
   TransitionPreference,
   PreparedTrackResult,
 } from "@shared/types/player";
@@ -236,6 +237,16 @@ const api = {
     setPreampGain: (preampDb: number) => ipcRenderer.invoke("player:setPreampGain", preampDb),
     // 设置播放速度（0.5 ~ 2.0），引擎侧自动 clamp
     setSpeed: (speed: number) => ipcRenderer.invoke("player:setSpeed", speed),
+    // 读取单曲记忆播放倍速
+    getTrackSpeed: (track: TrackSpeedTarget) => ipcRenderer.invoke("player:getTrackSpeed", track),
+    // 保存单曲记忆播放倍速
+    setTrackSpeed: (track: TrackSpeedTarget, speed: number) =>
+      ipcRenderer.invoke("player:setTrackSpeed", track, speed),
+    // 删除单曲记忆播放倍速
+    deleteTrackSpeed: (track: TrackSpeedTarget) =>
+      ipcRenderer.invoke("player:deleteTrackSpeed", track),
+    // 清空全部单曲记忆播放倍速
+    clearTrackSpeeds: () => ipcRenderer.invoke("player:clearTrackSpeeds"),
     // 设置音调偏移（半音 -12 ~ 12），引擎侧自动 clamp
     setPitch: (semitones: number) => ipcRenderer.invoke("player:setPitch", semitones),
     // 设置"音调同步"开关（true = 变速保音调）
