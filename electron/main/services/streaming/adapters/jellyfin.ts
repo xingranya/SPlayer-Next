@@ -21,7 +21,15 @@ const REQUEST_TIMEOUT_MS = 15_000;
 interface JellyItem {
   PlaylistItemId?: string;
   UserData?: { IsFavorite?: boolean };
+  PrimaryImageItemId?: string;
+  PrimaryImageTag?: string;
   AlbumPrimaryImageTag?: string;
+  ParentThumbItemId?: string;
+  ParentThumbImageTag?: string;
+  ParentBackdropItemId?: string;
+  ParentBackdropImageTags?: string[];
+  ParentId?: string;
+  BackdropImageTags?: string[];
   MediaStreams?: { Type?: string; Codec?: string; Index?: number; IsExternal?: boolean }[];
   Id: string;
   Name?: string;
@@ -42,7 +50,7 @@ interface JellyItem {
   Tags?: string[];
   /** 脏标识别用的官方分级（如 Explicit） */
   OfficialRating?: string;
-  ImageTags?: { Primary?: string };
+  ImageTags?: { Primary?: string; Thumb?: string };
   MediaSources?: {
     Id?: string;
     Container?: string;
@@ -66,6 +74,36 @@ interface JellyItem {
 const deviceId = (config: StreamingRuntimeConfig): string => `splayer-next-${config.id}`;
 
 /**
+ * 生成 MediaBrowser 鉴权头内容
+ * @param config - 主进程服务器配置
+ * @returns 鉴权头值
+ */
+const buildAuthHeaderValue = (config: StreamingRuntimeConfig): string => {
+  const parts = [
+    `Client="${CLIENT_NAME}"`,
+    `Device="${DEVICE_NAME}"`,
+    `DeviceId="${deviceId(config)}"`,
+    `Version="${CLIENT_VERSION}"`,
+  ];
+  if (config.accessToken) parts.push(`Token="${config.accessToken}"`);
+  return `MediaBrowser ${parts.join(", ")}`;
+};
+
+/**
+ * 校验请求地址与服务器配置是否为同一源站，避免泄露令牌
+ * @param targetUrl - 待请求地址
+ * @param serverUrl - 服务器根地址
+ * @returns 是否同源
+ */
+const isSameOrigin = (targetUrl: string, serverUrl: string): boolean => {
+  try {
+    return new URL(targetUrl).origin === new URL(serverUrl).origin;
+  } catch {
+    return false;
+  }
+};
+
+/**
  * 请求 Jellyfin/Emby API
  * @param config - 主进程服务器配置
  * @param apiPath - API 路径
@@ -77,19 +115,12 @@ const callApi = async <T>(
   apiPath: string,
   init?: RequestInit,
 ): Promise<T> => {
-  const parts = [
-    `Client="${CLIENT_NAME}"`,
-    `Device="${DEVICE_NAME}"`,
-    `DeviceId="${deviceId(config)}"`,
-    `Version="${CLIENT_VERSION}"`,
-  ];
-  if (config.accessToken) parts.push(`Token="${config.accessToken}"`);
   const authHeader = config.type === "emby" ? "X-Emby-Authorization" : "Authorization";
   const response = await fetch(`${config.url.replace(/\/+$/, "")}/${apiPath.replace(/^\//, "")}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
-      [authHeader]: `MediaBrowser ${parts.join(", ")}`,
+      [authHeader]: buildAuthHeaderValue(config),
       ...(init?.headers ?? {}),
     },
     signal: config.signal
@@ -182,26 +213,129 @@ const fetchItem = (config: StreamingRuntimeConfig, trackId: string): Promise<Jel
       : `Items/${encodeURIComponent(trackId)}?UserId=${requireUserId(config)}`,
   );
 
+interface ResolvedCoverTarget {
+  coverId: string;
+  tag?: string;
+  imageType?: "Primary" | "Thumb" | "Backdrop";
+}
+
+const nonEmpty = (value: string | undefined): string | undefined => value?.trim() || undefined;
+
+/**
+ * 按回退链解析歌曲封面来源：
+ * ImageTags.Primary -> PrimaryImageItemId -> AlbumPrimaryImageTag/AlbumId -> ParentThumbItemId -> AlbumId -> ParentBackdropItemId -> ParentId
+ * @param item - 服务端媒体条目
+ * @returns 封面定位信息
+ */
+const resolveTrackCover = (item: JellyItem): ResolvedCoverTarget | undefined => {
+  const primaryTag = nonEmpty(item.ImageTags?.Primary);
+  if (primaryTag) return { coverId: item.Id, tag: primaryTag };
+
+  const primaryImageItemId = nonEmpty(item.PrimaryImageItemId);
+  const albumId = nonEmpty(item.AlbumId);
+  const albumPrimaryTag = nonEmpty(item.AlbumPrimaryImageTag);
+  if (primaryImageItemId) {
+    return {
+      coverId: primaryImageItemId,
+      tag:
+        nonEmpty(item.PrimaryImageTag) ??
+        (primaryImageItemId === albumId ? albumPrimaryTag : undefined),
+    };
+  }
+
+  if (albumPrimaryTag && albumId) {
+    return { coverId: albumId, tag: albumPrimaryTag };
+  }
+
+  const parentThumbItemId = nonEmpty(item.ParentThumbItemId);
+  if (parentThumbItemId) {
+    return {
+      coverId: parentThumbItemId,
+      tag: nonEmpty(item.ParentThumbImageTag),
+      imageType: "Thumb",
+    };
+  }
+
+  if (albumId) return { coverId: albumId };
+
+  const parentBackdropItemId = nonEmpty(item.ParentBackdropItemId);
+  if (parentBackdropItemId) {
+    return {
+      coverId: parentBackdropItemId,
+      tag: nonEmpty(item.ParentBackdropImageTags?.[0]),
+      imageType: "Backdrop",
+    };
+  }
+
+  const parentId = nonEmpty(item.ParentId);
+  if (parentId) return { coverId: parentId };
+
+  return undefined;
+};
+
+/**
+ * 解析专辑、歌手或歌单的封面来源，避免在无图条目上误用库根目录 ParentId
+ * @param item - 服务端媒体条目
+ * @param allowSelfBackdrop - 是否允许使用条目自身 Backdrop 作为头像兜底
+ * @returns 封面定位信息
+ */
+const resolveCollectionCover = (
+  item: JellyItem,
+  allowSelfBackdrop = false,
+): ResolvedCoverTarget | undefined => {
+  const primaryTag = nonEmpty(item.ImageTags?.Primary);
+  if (primaryTag) return { coverId: item.Id, tag: primaryTag };
+
+  const primaryImageItemId = nonEmpty(item.PrimaryImageItemId);
+  if (primaryImageItemId) {
+    return { coverId: primaryImageItemId, tag: nonEmpty(item.PrimaryImageTag) };
+  }
+
+  const parentThumbItemId = nonEmpty(item.ParentThumbItemId);
+  if (parentThumbItemId) {
+    return {
+      coverId: parentThumbItemId,
+      tag: nonEmpty(item.ParentThumbImageTag),
+      imageType: "Thumb",
+    };
+  }
+
+  const selfBackdropTag = allowSelfBackdrop ? nonEmpty(item.BackdropImageTags?.[0]) : undefined;
+  if (selfBackdropTag) {
+    return { coverId: item.Id, tag: selfBackdropTag, imageType: "Backdrop" };
+  }
+
+  const parentBackdropItemId = nonEmpty(item.ParentBackdropItemId);
+  const parentBackdropTag = nonEmpty(item.ParentBackdropImageTags?.[0]);
+  if (parentBackdropItemId && parentBackdropTag) {
+    return { coverId: parentBackdropItemId, tag: parentBackdropTag, imageType: "Backdrop" };
+  }
+
+  return undefined;
+};
+
 /**
  * 生成主进程代理封面地址
  * @param config - 主进程服务器配置
- * @param itemId - 媒体 ID
- * @param tag - 封面版本标识
+ * @param target - 解析后的封面定位信息
  * @param maxHeight - 封面尺寸
  * @returns renderer 使用的封面地址
  */
 const imageUrl = (
   config: StreamingRuntimeConfig,
-  itemId: string,
-  tag: string | undefined,
+  target: ResolvedCoverTarget | undefined,
   maxHeight: number,
 ): string | undefined => {
+  if (!target) return undefined;
   const params = new URLSearchParams({
     serverId: config.id,
-    coverId: itemId,
+    coverId: target.coverId,
     size: String(maxHeight),
   });
-  if (tag) params.set("tag", tag);
+  if (target.tag) params.set("tag", target.tag);
+  if (target.imageType && target.imageType !== "Primary") {
+    params.set("imageType", target.imageType);
+  }
   return `streaming-cover://image?${params.toString()}`;
 };
 
@@ -229,8 +363,7 @@ const isExplicitTag = (tag: string): boolean => {
 const toTrack = (config: StreamingRuntimeConfig, item: JellyItem): Track => {
   const mediaSource = item.MediaSources?.[0];
   const audioStream = mediaSource?.MediaStreams?.find((stream) => stream.Type === "Audio");
-  const imageTag = item.ImageTags?.Primary ?? item.AlbumPrimaryImageTag;
-  const coverId = item.ImageTags?.Primary ? item.Id : item.AlbumId;
+  const coverTarget = resolveTrackCover(item);
   const title = item.Name ?? "";
   /**
    * 脏标识别：Tags 命中约定值、官方分级包含 Explicit 或标题带 Explicit 后缀；
@@ -275,8 +408,8 @@ const toTrack = (config: StreamingRuntimeConfig, item: JellyItem): Track => {
     year,
     genre,
     duration: item.RunTimeTicks ? Math.floor(item.RunTimeTicks / 10_000) : 0,
-    cover: coverId ? imageUrl(config, coverId, imageTag, 300) : undefined,
-    coverOriginal: coverId ? imageUrl(config, coverId, imageTag, 1500) : undefined,
+    cover: imageUrl(config, coverTarget, 300),
+    coverOriginal: imageUrl(config, coverTarget, 1500),
     fileSize: mediaSource?.Size,
     explicit,
     quality: {
@@ -300,7 +433,7 @@ const toAlbum = (config: StreamingRuntimeConfig, item: JellyItem): Album => ({
   id: item.Id,
   name: item.Name ?? "",
   artist: item.AlbumArtist,
-  cover: imageUrl(config, item.Id, item.ImageTags?.Primary, 300),
+  cover: imageUrl(config, resolveCollectionCover(item), 300),
   trackCount: item.ChildCount,
   year: item.ProductionYear,
 });
@@ -315,7 +448,7 @@ const toArtist = (config: StreamingRuntimeConfig, item: JellyItem): Artist => ({
   serverId: config.id,
   id: item.Id,
   name: item.Name ?? "",
-  avatar: imageUrl(config, item.Id, item.ImageTags?.Primary, 300),
+  avatar: imageUrl(config, resolveCollectionCover(item, true), 300),
   albumCount: item.ChildCount,
 });
 
@@ -329,7 +462,7 @@ const toPlaylist = (config: StreamingRuntimeConfig, item: JellyItem): Playlist =
   serverId: config.id,
   id: item.Id,
   name: item.Name ?? "",
-  cover: imageUrl(config, item.Id, item.ImageTags?.Primary, 300),
+  cover: imageUrl(config, resolveCollectionCover(item), 300),
   trackCount: item.ChildCount,
 });
 
@@ -459,7 +592,7 @@ export const jellyfinAdapter: StreamingAdapter = {
       Recursive: "true",
       SortBy: "SortName",
       SortOrder: "Ascending",
-      Fields: "MediaSources,Tags,Genres",
+      Fields: "MediaSources,Tags,Genres,ParentId",
       Limit: params?.limit ?? 100,
       StartIndex: params?.offset ?? 0,
     });
@@ -478,6 +611,7 @@ export const jellyfinAdapter: StreamingAdapter = {
       Recursive: "true",
       SortBy: "SortName",
       SortOrder: "Ascending",
+      Fields: "ParentId",
       Limit: params?.limit ?? 500,
       StartIndex: params?.offset ?? 0,
     });
@@ -492,7 +626,7 @@ export const jellyfinAdapter: StreamingAdapter = {
   async listArtists(config) {
     const items = await fetchAllItems(
       config,
-      { Recursive: "true", SortBy: "SortName", SortOrder: "Ascending" },
+      { Recursive: "true", SortBy: "SortName", SortOrder: "Ascending", Fields: "ParentId" },
       "Artists",
     );
     return items.map((item) => toArtist(config, item));
@@ -508,6 +642,7 @@ export const jellyfinAdapter: StreamingAdapter = {
       IncludeItemTypes: "Playlist",
       Recursive: "true",
       SortBy: "SortName",
+      Fields: "ParentId",
     });
     return items.map((item) => toPlaylist(config, item));
   },
@@ -522,7 +657,7 @@ export const jellyfinAdapter: StreamingAdapter = {
     const items = await fetchAllItems(config, {
       ParentId: albumId,
       IncludeItemTypes: "Audio",
-      Fields: "MediaSources,Tags,Genres",
+      Fields: "MediaSources,Tags,Genres,ParentId",
       SortBy: "ParentIndexNumber,IndexNumber,SortName",
     });
     return items.map((item) => toTrack(config, item));
@@ -537,7 +672,7 @@ export const jellyfinAdapter: StreamingAdapter = {
   async getPlaylistSongs(config, playlistId) {
     const items = await fetchAllItems(
       config,
-      { Fields: "MediaSources,Tags,Genres" },
+      { Fields: "MediaSources,Tags,Genres,ParentId" },
       `Playlists/${playlistId}/Items`,
       (item) => item.PlaylistItemId,
     );
@@ -555,6 +690,7 @@ export const jellyfinAdapter: StreamingAdapter = {
       AlbumArtistIds: artistId,
       IncludeItemTypes: "MusicAlbum",
       Recursive: "true",
+      Fields: "ParentId",
       SortBy: "ProductionYear,SortName",
       SortOrder: "Descending",
     });
@@ -572,7 +708,7 @@ export const jellyfinAdapter: StreamingAdapter = {
       ArtistIds: artistId,
       IncludeItemTypes: "Audio",
       Recursive: "true",
-      Fields: "MediaSources,Tags,Genres",
+      Fields: "MediaSources,Tags,Genres,ParentId",
       SortBy: "Album,ParentIndexNumber,IndexNumber,SortName",
     });
     return items.map((item) => toTrack(config, item));
@@ -645,12 +781,39 @@ export const jellyfinAdapter: StreamingAdapter = {
    * @param coverId - 服务端媒体 ID
    * @param size - 目标尺寸
    * @param tag - 封面版本标识
+   * @param imageType - 服务端图片类型
    * @returns 真实封面地址
    */
-  async getCoverUrl(config, coverId, size, tag) {
+  async getCoverUrl(config, coverId, size, tag, imageType) {
     const params = new URLSearchParams({ maxHeight: String(size) });
-    params.set(config.type === "emby" ? "api_key" : "ApiKey", config.accessToken!);
+    if (config.accessToken) {
+      params.set(config.type === "emby" ? "api_key" : "ApiKey", config.accessToken);
+    }
     if (tag) params.set("tag", tag);
-    return `${config.url.replace(/\/+$/, "")}/Items/${coverId}/Images/Primary?${params.toString()}`;
+    const kind =
+      imageType === "Thumb" ? "Thumb" : imageType === "Backdrop" ? "Backdrop/0" : "Primary";
+    return `${config.url.replace(/\/+$/, "")}/Items/${encodeURIComponent(coverId)}/Images/${kind}?${params.toString()}`;
+  },
+
+  /**
+   * 生成同源封面请求所需的 Jellyfin/Emby 鉴权请求头
+   * @param config - 已鉴权的主进程服务器配置
+   * @param coverUrl - 目标封面地址
+   * @returns 同源时返回鉴权头，非同源或无令牌时返回 undefined
+   */
+  getCoverHeaders(config, coverUrl): Record<string, string> | undefined {
+    if (!config.accessToken || !isSameOrigin(coverUrl, config.url)) return undefined;
+    const authValue = buildAuthHeaderValue(config);
+    if (config.type === "emby") {
+      return {
+        "X-Emby-Authorization": authValue,
+        "X-Emby-Token": config.accessToken,
+      };
+    }
+    return {
+      Authorization: authValue,
+      "X-Emby-Authorization": authValue,
+      "X-Emby-Token": config.accessToken,
+    };
   },
 };

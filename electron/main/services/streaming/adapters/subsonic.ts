@@ -59,6 +59,7 @@ interface SubsonicArtist {
   name: string;
   albumCount?: number;
   coverArt?: string;
+  artistImageUrl?: string;
 }
 
 interface SubsonicPlaylist {
@@ -140,6 +141,35 @@ const callApi = async <T>(
   return result as T;
 };
 
+/** Navidrome / Last.fm 默认星标占位图特征 */
+const ARTIST_IMAGE_PLACEHOLDER_PATTERNS = [
+  "2a96cbd8b46e442fc41c2b86b821562f",
+  "d41d8cd98f00b204e9800998ecf8427e",
+  "artist-placeholder",
+];
+
+/**
+ * 校验并提取可用的歌手外链头像地址，过滤默认占位图与非 http(s) 协议
+ * @param rawUrl - 服务端返回的 artistImageUrl
+ * @returns 有效的外链地址，无效或占位图返回 undefined
+ */
+const resolveArtistImageUrl = (rawUrl: string | undefined): string | undefined => {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+  const normalized = parsed.href.toLowerCase();
+  if (ARTIST_IMAGE_PLACEHOLDER_PATTERNS.some((pattern) => normalized.includes(pattern))) {
+    return undefined;
+  }
+  return parsed.href;
+};
+
 /**
  * 生成主进程代理封面地址
  * @param config - 主进程服务器配置
@@ -152,8 +182,13 @@ const coverUrl = (
   coverId: string | undefined,
   size: number,
 ): string | undefined => {
-  if (!coverId) return undefined;
-  const params = new URLSearchParams({ serverId: config.id, coverId, size: String(size) });
+  const normalized = coverId?.trim();
+  if (!normalized) return undefined;
+  const params = new URLSearchParams({
+    serverId: config.id,
+    coverId: normalized,
+    size: String(size),
+  });
   return `streaming-cover://image?${params.toString()}`;
 };
 
@@ -232,7 +267,7 @@ const toAlbum = (config: StreamingRuntimeConfig, album: SubsonicAlbum): Album =>
 });
 
 /**
- * 转换 Subsonic 歌手
+ * 转换 Subsonic 歌手，优先使用 coverArt，其次校验外链 artistImageUrl
  * @param config - 主进程服务器配置
  * @param artist - 服务端歌手
  * @returns 统一歌手
@@ -241,7 +276,7 @@ const toArtist = (config: StreamingRuntimeConfig, artist: SubsonicArtist): Artis
   serverId: config.id,
   id: artist.id,
   name: artist.name,
-  avatar: coverUrl(config, artist.coverArt, 300),
+  avatar: coverUrl(config, artist.coverArt, 300) ?? resolveArtistImageUrl(artist.artistImageUrl),
   albumCount: artist.albumCount,
 });
 
@@ -492,9 +527,11 @@ export const subsonicAdapter: StreamingAdapter = {
    * @returns 歌手专辑
    */
   async getArtistAlbums(config, artistId) {
-    const result = await callApi<{ artist?: { album?: SubsonicAlbum[] } }>(config, "getArtist", {
-      id: artistId,
-    });
+    const result = await callApi<{ artist?: SubsonicArtist & { album?: SubsonicAlbum[] } }>(
+      config,
+      "getArtist",
+      { id: artistId },
+    );
     return (result.artist?.album ?? []).map((album) => toAlbum(config, album));
   },
 
@@ -505,9 +542,11 @@ export const subsonicAdapter: StreamingAdapter = {
    * @returns 歌手歌曲
    */
   async getArtistSongs(config, artistId) {
-    const result = await callApi<{ artist?: { album?: SubsonicAlbum[] } }>(config, "getArtist", {
-      id: artistId,
-    });
+    const result = await callApi<{ artist?: SubsonicArtist & { album?: SubsonicAlbum[] } }>(
+      config,
+      "getArtist",
+      { id: artistId },
+    );
     const tracks: Track[] = [];
     for (const album of result.artist?.album ?? []) {
       tracks.push(...(await subsonicAdapter.getAlbumSongs(config, album.id)));

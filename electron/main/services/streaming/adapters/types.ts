@@ -143,6 +143,7 @@ export interface StreamingAdapter {
    * @param coverId - 服务端封面 ID
    * @param size - 目标尺寸
    * @param tag - 服务端封面版本标识
+   * @param imageType - 服务端图片类型（如 Primary / Thumb / Backdrop）
    * @returns 真实封面地址
    */
   getCoverUrl(
@@ -150,7 +151,18 @@ export interface StreamingAdapter {
     coverId: string,
     size: number,
     tag?: string,
+    imageType?: string,
   ): Promise<string>;
+  /**
+   * 生成封面请求所需的鉴权请求头
+   * @param config - 主进程服务器配置
+   * @param coverUrl - 目标封面请求地址
+   * @returns 需要附加的请求头，不适用时返回 undefined
+   */
+  getCoverHeaders?(
+    config: StreamingRuntimeConfig,
+    coverUrl: string,
+  ): Record<string, string> | undefined;
 }
 
 export interface StreamingPlaybackSource {
