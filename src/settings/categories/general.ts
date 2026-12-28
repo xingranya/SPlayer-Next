@@ -1,5 +1,7 @@
 import type { SettingCategory } from "@/types/settings-schema";
 import { LOCALES } from "@shared/types/settings";
+import { useSettingsStore } from "@/stores/settings";
+import { getAvailableStaticNavPages } from "@/utils/sidebarNav";
 import StorageManager from "@/components/settings/custom/StorageManager.vue";
 import IconLucideCog from "~icons/lucide/cog";
 
@@ -22,6 +24,17 @@ const generalCategory: SettingCategory = {
     {
       id: "systemConfig",
       items: [
+        {
+          key: "startupPage",
+          type: "select",
+          binding: { store: "settings", path: "system.system.startupPage" },
+          options: () =>
+            getAvailableStaticNavPages(useSettingsStore().system).map((entry) => ({
+              value: entry.key,
+              labelKey: entry.labelKey,
+            })),
+          defaultValue: "/",
+        },
         {
           key: "rememberWindowState",
           type: "switch",

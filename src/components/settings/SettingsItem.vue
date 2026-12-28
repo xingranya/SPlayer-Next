@@ -62,12 +62,14 @@ const commitPreview = async (value: number | string): Promise<void> => {
   }
 };
 
-const selectOptions = computed(() =>
-  (props.item.options ?? []).map((o) => ({
+const selectOptions = computed(() => {
+  const raw =
+    typeof props.item.options === "function" ? props.item.options() : (props.item.options ?? []);
+  return raw.map((o) => ({
     value: o.value,
     label: o.label ?? (o.labelKey ? t(o.labelKey) : String(o.value)),
-  })),
-);
+  }));
+});
 
 const isChildrenActive = computed(() => {
   if (props.item.childrenCondition) return props.item.childrenCondition();

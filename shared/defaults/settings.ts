@@ -156,6 +156,7 @@ export const defaultSystemConfig: SystemConfig = {
     channel: "stable",
   },
   system: {
+    startupPage: "/",
     rememberWindowState: true,
     borderlessWindow: true,
     taskbarProgress: true,

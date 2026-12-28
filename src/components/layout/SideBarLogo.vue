@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import { useSettingsStore } from "@/stores/settings";
+import { resolveStartupPage } from "@/utils/sidebarNav";
+
 defineProps<{
   collapsed: boolean;
 }>();
 
 const router = useRouter();
+const settings = useSettingsStore();
 
 const goHome = (): void => {
-  router.push("/");
+  router.push(resolveStartupPage(settings));
 };
 </script>
 

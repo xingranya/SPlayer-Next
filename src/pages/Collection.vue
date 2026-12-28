@@ -9,6 +9,8 @@ import { useCopyText } from "@/composables/useCopyText";
 import { useRouteScrollMemory } from "@/composables/useRouteScrollMemory";
 import { useCollectionSubscribe } from "@/composables/collection/useCollectionSubscribe";
 import { usePlaylistManage } from "@/composables/collection/usePlaylistManage";
+import { useSettingsStore } from "@/stores/settings";
+import { resolveStartupPage } from "@/utils/sidebarNav";
 import SongList from "@/components/list/SongList.vue";
 import { formatTime } from "@/utils/time";
 import { coverTransitionActive, getCoverPreview } from "@/services/coverTransition";
@@ -22,6 +24,7 @@ import IconCopy from "~icons/lucide/copy";
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
+const settings = useSettingsStore();
 const { copy } = useCopyText();
 const { getSavedScrollTop, saveScrollTop } = useRouteScrollMemory("collection");
 
@@ -176,7 +179,7 @@ const manage = usePlaylistManage(collection, {
   onEdited: () => loadCollection(),
   onDeleted: () => {
     if (window.history.length > 1) router.back();
-    else router.replace("/");
+    else router.replace(resolveStartupPage(settings));
   },
 });
 

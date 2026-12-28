@@ -10,6 +10,8 @@ import { MAIN_PARTITION } from "@main/utils/protocol";
 import { isAppQuitting } from "@main/utils/lifecycle";
 import { broadcast } from "@main/utils/broadcast";
 import { CURRENT_AGREEMENT_VERSION } from "@shared/constants/agreement";
+import { resolveMainStartupPage } from "@shared/constants/navigation";
+import { defaultSystemConfig } from "@shared/defaults/settings";
 import { coreLog } from "@main/utils/logger";
 import { setMainWindowVisible, setPlayerExpanded } from "@main/utils/powerBlocker";
 
@@ -120,8 +122,15 @@ export const createMainWindow = (): BrowserWindow => {
     openExternalSafe(url);
   });
 
-  // 初始地址包含首页 hash，避免路由补写地址时重置 Electron 的缩放。
-  let initialHash = "/";
+  // 初始地址包含启动页 hash，避免路由补写地址时重置 Electron 的缩放。
+  let initialHash = resolveMainStartupPage(store.get("system.startupPage"), {
+    download: {
+      enabled: Boolean(store.get("download.enabled") ?? defaultSystemConfig.download.enabled),
+    },
+    streaming: {
+      enabled: Boolean(store.get("streaming.enabled") ?? defaultSystemConfig.streaming.enabled),
+    },
+  });
   if (!store.get("system.onboardingCompleted")) {
     initialHash = "/onboarding";
   } else if ((store.get("system.agreedAgreementVersion") as number) < CURRENT_AGREEMENT_VERSION) {

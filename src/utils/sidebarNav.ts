@@ -1,5 +1,15 @@
 import type { Component } from "vue";
 import type { SystemConfig } from "@shared/types/settings";
+import type { AppearanceSettings, SidebarNavGroup } from "@/types/settings";
+import {
+  STATIC_NAV_META_MAP,
+  STATIC_NAV_PAGES,
+  isStaticNavAvailable,
+  isStaticNavFeatureOff,
+  type NavFeatureFlags,
+  type NavFeatureKey,
+  type StaticNavPageMeta,
+} from "@shared/constants/navigation";
 import IconLucideHome from "~icons/lucide/home";
 import IconLucideMusic from "~icons/lucide/music";
 import IconLucideUser from "~icons/lucide/user";
@@ -14,32 +24,30 @@ import IconLucideDownload from "~icons/lucide/download";
 import IconLucideCloud from "~icons/lucide/cloud";
 
 /** 侧边栏固定导航项元数据 */
-export interface SidebarNavEntry {
-  /** 路由路径，同时作为菜单 key */
-  key: string;
-  /** i18n key */
-  labelKey: string;
+export interface SidebarNavEntry extends StaticNavPageMeta {
   icon: Component;
-  /** 固定显示，不允许隐藏 */
-  pinned?: true;
-  /** 依赖的可开关功能，功能关闭时入口不可用 */
-  feature?: "download" | "streaming";
+  feature?: NavFeatureKey;
 }
 
-const SIDEBAR_NAV_ENTRIES: SidebarNavEntry[] = [
-  { key: "/", labelKey: "nav.home", icon: IconLucideHome, pinned: true },
-  { key: "/library", labelKey: "nav.library", icon: IconLucideMusic },
-  { key: "/artists/local", labelKey: "artist.label", icon: IconLucideUser },
-  { key: "/albums/local", labelKey: "album.label", icon: IconLucideDisc3 },
-  { key: "/folders", labelKey: "folder.label", icon: IconLucideFolder },
-  { key: "/stats", labelKey: "stats.label", icon: IconLucideChartPie },
-  { key: "/liked", labelKey: "nav.liked", icon: IconMaterialSymbolsFavoriteOutline },
-  { key: "/favorites", labelKey: "nav.favorites", icon: IconLucideStar },
-  { key: "/cloud", labelKey: "nav.cloud", icon: IconLucideCloud },
-  { key: "/download", labelKey: "nav.download", icon: IconLucideDownload, feature: "download" },
-  { key: "/streaming", labelKey: "nav.streaming", icon: IconLucideLibrary, feature: "streaming" },
-  { key: "/history", labelKey: "nav.history", icon: IconLucideHistory },
-];
+const NAV_ICONS: Record<string, Component> = {
+  "/": IconLucideHome,
+  "/library": IconLucideMusic,
+  "/artists/local": IconLucideUser,
+  "/albums/local": IconLucideDisc3,
+  "/folders": IconLucideFolder,
+  "/stats": IconLucideChartPie,
+  "/liked": IconMaterialSymbolsFavoriteOutline,
+  "/favorites": IconLucideStar,
+  "/cloud": IconLucideCloud,
+  "/download": IconLucideDownload,
+  "/streaming": IconLucideLibrary,
+  "/history": IconLucideHistory,
+};
+
+const SIDEBAR_NAV_ENTRIES: SidebarNavEntry[] = STATIC_NAV_PAGES.map((page) => ({
+  ...page,
+  icon: NAV_ICONS[page.key],
+}));
 
 /** key → 导航项元数据 */
 export const SIDEBAR_NAV_META: Record<string, SidebarNavEntry> = Object.fromEntries(
@@ -49,11 +57,137 @@ export const SIDEBAR_NAV_META: Record<string, SidebarNavEntry> = Object.fromEntr
 /**
  * 导航项依赖的功能是否已关闭
  * @param entry - 导航项
- * @param system - 系统配置
+ * @param system - 系统配置或模块开关快照
  * @returns 功能关闭时为 true
  */
-export const isNavFeatureOff = (entry: SidebarNavEntry, system: SystemConfig): boolean =>
-  !!entry.feature && !system[entry.feature].enabled;
+export const isNavFeatureOff = (
+  entry: Pick<StaticNavPageMeta, "feature">,
+  system: NavFeatureFlags,
+): boolean => isStaticNavFeatureOff(entry, system);
+
+/**
+ * 获取当前已启用模块对应的全部内置静态导航页
+ * @param system - 系统配置或模块开关快照
+ * @returns 可用的静态导航页列表
+ */
+export const getAvailableStaticNavPages = (system: NavFeatureFlags): StaticNavPageMeta[] =>
+  STATIC_NAV_PAGES.filter((entry) => !isStaticNavFeatureOff(entry, system));
+
+/**
+ * 按侧边栏分组顺序获取当前可见且可用的静态导航键列表
+ * @param groups - 侧边栏导航分组
+ * @param hiddenKeys - 已隐藏键列表
+ * @param system - 系统配置或模块开关快照
+ * @returns 可见且可用的静态导航键列表
+ */
+export const getVisibleAvailableNavKeys = (
+  groups: readonly SidebarNavGroup[],
+  hiddenKeys: readonly string[],
+  system: NavFeatureFlags,
+): string[] => {
+  const hiddenSet = new Set(hiddenKeys);
+  const result: string[] = [];
+  for (const group of groups) {
+    for (const key of group.keys) {
+      if (hiddenSet.has(key)) continue;
+      const entry = STATIC_NAV_META_MAP[key];
+      if (!entry || isStaticNavFeatureOff(entry, system)) continue;
+      result.push(key);
+    }
+  }
+  return result;
+};
+
+/**
+ * 获取侧边栏首个可见且可用的静态导航键
+ * @param groups - 侧边栏导航分组
+ * @param hiddenKeys - 已隐藏键列表
+ * @param system - 系统配置或模块开关快照
+ * @returns 首个可用导航键，不存在时返回 null
+ */
+export const getFirstVisibleAvailableNavKey = (
+  groups: readonly SidebarNavGroup[],
+  hiddenKeys: readonly string[],
+  system: NavFeatureFlags,
+): string | null => getVisibleAvailableNavKeys(groups, hiddenKeys, system)[0] ?? null;
+
+/**
+ * 判断指定导航键是否允许隐藏，保证静态导航至少保留 1 项可用且可见
+ * @param key - 待隐藏的键
+ * @param groups - 侧边栏导航分组
+ * @param hiddenKeys - 当前已隐藏键列表
+ * @param system - 系统配置或模块开关快照
+ * @returns 允许隐藏时为 true
+ */
+export const canHideStaticNavKey = (
+  key: string,
+  groups: readonly SidebarNavGroup[],
+  hiddenKeys: readonly string[],
+  system: NavFeatureFlags,
+): boolean => {
+  const entry = STATIC_NAV_META_MAP[key];
+  if (!entry) return true;
+  if (hiddenKeys.includes(key)) return true;
+  if (isStaticNavFeatureOff(entry, system)) return true;
+  return getVisibleAvailableNavKeys(groups, hiddenKeys, system).some((item) => item !== key);
+};
+
+/**
+ * 守卫隐藏键列表，确保侧边栏静态导航至少保留 1 项可见（优先保留可用项）
+ * @param hiddenKeys - 待校验的隐藏键列表
+ * @param groups - 侧边栏导航分组
+ * @param system - 系统配置或模块开关快照
+ * @param requireAvailable - 是否要求保留的项对应模块已启用
+ * @returns 守卫后的隐藏键列表
+ */
+export const ensureVisibleStaticNavKeys = (
+  hiddenKeys: string[],
+  groups: readonly SidebarNavGroup[],
+  system: NavFeatureFlags,
+  requireAvailable = true,
+): string[] => {
+  const orderedKeys = groups.flatMap((group) => group.keys);
+  const candidates = orderedKeys.filter((key) => {
+    const entry = STATIC_NAV_META_MAP[key];
+    if (!entry) return false;
+    return requireAvailable ? !isStaticNavFeatureOff(entry, system) : true;
+  });
+  const hiddenSet = new Set(hiddenKeys);
+  if (candidates.some((key) => !hiddenSet.has(key))) return hiddenKeys;
+  const fallbackKey =
+    candidates[0] ??
+    STATIC_NAV_PAGES.find((page) => !requireAvailable || !isStaticNavFeatureOff(page, system))
+      ?.key ??
+    "/";
+  return hiddenKeys.filter((key) => key !== fallbackKey);
+};
+
+/**
+ * 解析当前有效的默认启动页路由
+ * 当配置的启动页非法或所属模块关闭时，回退至侧边栏首个可见可用导航项
+ * @param settings - 渲染端设置快照
+ * @returns 有效的静态导航路由
+ */
+export const resolveStartupPage = (settings: {
+  appearance: Pick<AppearanceSettings, "sidebarNavGroups" | "sidebarHiddenKeys">;
+  system: Pick<SystemConfig, "download" | "streaming"> & {
+    system: Pick<SystemConfig["system"], "startupPage">;
+  };
+}): string => {
+  const configured = settings.system.system.startupPage;
+  if (isStaticNavAvailable(configured, settings.system)) {
+    return configured;
+  }
+  return (
+    getFirstVisibleAvailableNavKey(
+      settings.appearance.sidebarNavGroups,
+      settings.appearance.sidebarHiddenKeys,
+      settings.system,
+    ) ??
+    getAvailableStaticNavPages(settings.system)[0]?.key ??
+    "/"
+  );
+};
 
 /**
  * 按存档顺序重排列表：存档中不存在的项排在最前

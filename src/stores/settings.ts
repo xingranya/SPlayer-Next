@@ -15,6 +15,13 @@ import {
   SIDEBAR_GROUP_SUBSCRIBED,
   SPRING_PRESETS,
 } from "@/types/settings";
+import { STATIC_NAV_PAGES, isStaticNavAvailable } from "@shared/constants/navigation";
+import {
+  canHideStaticNavKey,
+  ensureVisibleStaticNavKeys,
+  getFirstVisibleAvailableNavKey,
+  resolveStartupPage,
+} from "@/utils/sidebarNav";
 import type { SystemConfig, LocaleCode } from "@shared/types/settings";
 import { ALL_PLATFORMS } from "@shared/types/platform";
 import { defaultSystemConfig } from "@shared/defaults/settings";
@@ -70,17 +77,32 @@ const reconcileNavGroups = (stored: unknown): SidebarNavGroup[] => {
 };
 
 /**
- * 对账侧边栏隐藏键：仅保留有效的导航项、歌单分组与歌单路由键，首页不可隐藏
+ * 对账侧边栏隐藏键：仅保留有效的导航项、歌单分组与歌单路由键，
+ * 并保证静态导航至少保留 1 项可见
  * @param stored - 存档隐藏键
+ * @param navGroups - 侧边栏导航分组
+ * @param system - 系统配置
+ * @param requireAvailable - 是否要求保留的项对应模块已启用
  * @returns 对账后的隐藏键
  */
-const reconcileHiddenKeys = (stored: string[]): string[] => {
+const reconcileHiddenKeys = (
+  stored: unknown,
+  navGroups: SidebarNavGroup[],
+  system: Pick<SystemConfig, "download" | "streaming">,
+  requireAvailable = true,
+): string[] => {
   const valid = new Set([
-    ...DEFAULT_SIDEBAR_NAV_GROUPS.flatMap((group) => group.keys),
+    ...STATIC_NAV_PAGES.map((page) => page.key),
     SIDEBAR_GROUP_MY_PLAYLISTS,
     SIDEBAR_GROUP_SUBSCRIBED,
   ]);
-  return stored.filter((key) => key !== "/" && (valid.has(key) || key.startsWith("/collection/")));
+  const rawList = Array.isArray(stored)
+    ? stored.filter((key): key is string => typeof key === "string")
+    : [];
+  const filtered = Array.from(
+    new Set(rawList.filter((key) => valid.has(key) || key.startsWith("/collection/"))),
+  );
+  return ensureVisibleStaticNavKeys(filtered, navGroups, system, requireAvailable);
 };
 
 /**
@@ -347,12 +369,37 @@ export const useSettingsStore = defineStore(
       deepAssign(target, snapshot);
     };
 
+    /** 保证侧边栏至少保留 1 项可用且可见的静态导航 */
+    const ensureVisibleNavItem = (): void => {
+      const next = ensureVisibleStaticNavKeys(
+        appearance.sidebarHiddenKeys,
+        appearance.sidebarNavGroups,
+        system,
+        true,
+      );
+      if (next.length !== appearance.sidebarHiddenKeys.length) {
+        appearance.sidebarHiddenKeys = next;
+      }
+    };
+
+    /**
+     * 若当前默认启动页不可用，自动切换到首个可见可用导航项并持久化到主进程
+     */
+    const ensureValidStartupPage = async (): Promise<void> => {
+      if (isStaticNavAvailable(system.system.startupPage, system)) return;
+      const fallback = resolveStartupPage({ appearance, system });
+      if (fallback !== system.system.startupPage) {
+        await setSystem("system.startupPage", fallback);
+      }
+    };
+
     /** 拉取主进程配置，等待已发起的写入提交 */
     const syncSystem = async (): Promise<void> => {
       await pendingWrites;
       const request = ++readSequence;
       try {
         applySystemConfig(system, await window.api.config.getAll(), request);
+        ensureVisibleNavItem();
       } catch (error) {
         console.error("[settings] config.getAll failed", error);
       }
@@ -421,6 +468,15 @@ export const useSettingsStore = defineStore(
           latestApplied = ++readSequence;
           setByPath(system, keyPath, next);
         });
+        if (
+          keyPath === "download" ||
+          keyPath === "download.enabled" ||
+          keyPath === "streaming" ||
+          keyPath === "streaming.enabled"
+        ) {
+          ensureVisibleNavItem();
+          await ensureValidStartupPage();
+        }
         return true;
       } catch (error) {
         console.error("[settings] config.set failed", keyPath, error);
@@ -431,14 +487,85 @@ export const useSettingsStore = defineStore(
 
     /** 重置主进程配置并应用落盘后的快照 */
     const resetSystem = (): Promise<void> =>
-      queueWrite(async () => applySystemConfig(system, await window.api.config.reset()));
+      queueWrite(async () => {
+        applySystemConfig(system, await window.api.config.reset());
+        ensureVisibleNavItem();
+      });
 
     /**
      * 恢复主进程配置并应用迁移后的快照
      * @param config - 备份中的主进程配置
      */
     const restoreSystem = (config: unknown): Promise<void> =>
-      queueWrite(async () => applySystemConfig(system, await window.api.config.replaceAll(config)));
+      queueWrite(async () => {
+        applySystemConfig(system, await window.api.config.replaceAll(config));
+        ensureVisibleNavItem();
+      });
+
+    /**
+     * 判断指定导航项是否允许在侧边栏隐藏
+     * @param key - 导航项或歌单键
+     * @returns 允许隐藏时为 true
+     */
+    const canHideSidebarNavKey = (key: string): boolean =>
+      canHideStaticNavKey(key, appearance.sidebarNavGroups, appearance.sidebarHiddenKeys, system);
+
+    /**
+     * 隐藏指定侧边栏条目；若隐藏当前默认启动页则自动切换至首个可用可见项
+     * @param key - 导航项或歌单键
+     * @returns 是否成功隐藏
+     */
+    const hideSidebarKey = async (key: string): Promise<boolean> => {
+      if (!key) return false;
+      if (appearance.sidebarHiddenKeys.includes(key)) return true;
+      if (!canHideSidebarNavKey(key)) {
+        toast.warning(i18n.global.t("settings.sidebarCustomize.keepAtLeastOne"));
+        return false;
+      }
+      appearance.sidebarHiddenKeys = [...appearance.sidebarHiddenKeys, key];
+      if (system.system.startupPage === key) {
+        const nextStartup = getFirstVisibleAvailableNavKey(
+          appearance.sidebarNavGroups,
+          appearance.sidebarHiddenKeys,
+          system,
+        );
+        if (nextStartup && nextStartup !== system.system.startupPage) {
+          await setSystem("system.startupPage", nextStartup);
+        }
+      }
+      return true;
+    };
+
+    /**
+     * 批量保存自定义侧边栏配置，并执行可见守卫与默认启动页自动切换
+     * @param payload - 编辑器提交的侧边栏配置
+     */
+    const updateSidebarCustomize = async (payload: {
+      groups: SidebarNavGroup[];
+      hiddenKeys: string[];
+      keepEmptyDivider: boolean;
+      nameWithDivider: boolean;
+      playlistOrder: SidebarPlaylistOrder;
+    }): Promise<void> => {
+      const prevHidden = appearance.sidebarHiddenKeys;
+      const nextGroups = reconcileNavGroups(payload.groups);
+      const nextHidden = reconcileHiddenKeys(payload.hiddenKeys, nextGroups, system, true);
+      appearance.sidebarNavGroups = nextGroups;
+      appearance.sidebarHiddenKeys = nextHidden;
+      appearance.sidebarKeepEmptyDivider = payload.keepEmptyDivider;
+      appearance.sidebarNameWithDivider = payload.nameWithDivider;
+      appearance.sidebarPlaylistOrder = reconcilePlaylistOrder(payload.playlistOrder);
+
+      const currentStartup = system.system.startupPage;
+      const newlyHidden =
+        !prevHidden.includes(currentStartup) && nextHidden.includes(currentStartup);
+      if (newlyHidden || !isStaticNavAvailable(currentStartup, system)) {
+        const nextStartup = getFirstVisibleAvailableNavKey(nextGroups, nextHidden, system);
+        if (nextStartup && nextStartup !== currentStartup) {
+          await setSystem("system.startupPage", nextStartup);
+        }
+      }
+    };
 
     /** 本地配置写入后处理 */
     const afterLocalChange = (path: string, value: unknown): void => {
@@ -465,6 +592,9 @@ export const useSettingsStore = defineStore(
       setSystem,
       resetSystem,
       restoreSystem,
+      canHideSidebarNavKey,
+      hideSidebarKey,
+      updateSidebarCustomize,
       $reset,
       afterLocalChange,
     };
@@ -474,15 +604,22 @@ export const useSettingsStore = defineStore(
       storage: localStorage,
       pick: ["locale", "appearance", "player", "preset", "lyric"],
       afterHydrate: ({ store }) => {
-        const { lyric, appearance, player } = store as unknown as {
+        const { lyric, appearance, player, system } = store as unknown as {
           lyric: LyricSettings;
           appearance: AppearanceSettings;
           player: PlayerSettings;
+          system: SystemConfig;
         };
         lyric.lyricSourceOrder = reconcileOrder(lyric.lyricSourceOrder, ALL_PLATFORMS);
         lyric.lyricFormatOrder = reconcileOrder(lyric.lyricFormatOrder, DEFAULT_LYRIC_FORMAT_ORDER);
         appearance.sidebarNavGroups = reconcileNavGroups(appearance.sidebarNavGroups ?? []);
-        appearance.sidebarHiddenKeys = reconcileHiddenKeys(appearance.sidebarHiddenKeys ?? []);
+        // 水合阶段主进程配置尚未同步，先保证至少 1 项静态导航可见，避免误还原已禁用模块项
+        appearance.sidebarHiddenKeys = reconcileHiddenKeys(
+          appearance.sidebarHiddenKeys ?? [],
+          appearance.sidebarNavGroups,
+          system,
+          false,
+        );
         appearance.sidebarPlaylistOrder = reconcilePlaylistOrder(appearance.sidebarPlaylistOrder);
         if (!["mesh", "isolation", "titanium"].includes(player.playerBgRenderer)) {
           player.playerBgRenderer = "mesh";

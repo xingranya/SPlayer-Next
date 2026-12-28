@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import piniaPersistedstate from "pinia-plugin-persistedstate";
 import { defaultSystemConfig } from "@shared/defaults/settings";
 import type { SystemConfig } from "@shared/types/settings";
+import { DEFAULT_SIDEBAR_NAV_GROUPS } from "@/types/settings";
+import { STATIC_NAV_PAGES } from "@shared/constants/navigation";
+import { resolveStartupPage } from "@/utils/sidebarNav";
 import { useSettingsStore } from "@/stores/settings";
 
 const mocks = vi.hoisted(() => ({
@@ -10,9 +13,12 @@ const mocks = vi.hoisted(() => ({
   set: vi.fn(),
   reset: vi.fn(),
   toastError: vi.fn(),
+  toastWarning: vi.fn(),
 }));
 
-vi.mock("@/composables/useToast", () => ({ toast: { error: mocks.toastError } }));
+vi.mock("@/composables/useToast", () => ({
+  toast: { error: mocks.toastError, warning: mocks.toastWarning },
+}));
 
 beforeEach(() => {
   localStorage.clear();
@@ -22,6 +28,8 @@ beforeEach(() => {
   mocks.set.mockReset();
   mocks.getAll.mockReset();
   mocks.reset.mockReset();
+  mocks.toastError.mockReset();
+  mocks.toastWarning.mockReset();
   Object.assign(window, {
     api: {
       config: { getAll: mocks.getAll, set: mocks.set, reset: mocks.reset },
@@ -133,5 +141,132 @@ describe("系统配置同步", () => {
     expect(saved.isDesktopLyricOpen).toBeUndefined();
     expect(settings.system.player.lyricOffsets).toEqual({});
     expect(settings.system.localLyric.repoDirs).toEqual([]);
+  });
+});
+
+describe("侧边栏可见守卫与默认启动页", () => {
+  it("允许隐藏首页，并在隐藏当前启动页时自动切换到首个可见可用项", async () => {
+    mocks.set.mockResolvedValue(undefined);
+    const settings = useSettingsStore();
+
+    expect(await settings.hideSidebarKey("/")).toBe(true);
+    expect(settings.appearance.sidebarHiddenKeys).toContain("/");
+    expect(mocks.set).toHaveBeenCalledWith("system.startupPage", "/library");
+    expect(settings.system.system.startupPage).toBe("/library");
+  });
+
+  it("自定义侧边栏重排后隐藏当前启动页时按新顺序切换启动页", async () => {
+    mocks.set.mockResolvedValue(undefined);
+    const settings = useSettingsStore();
+    const reordered = [
+      {
+        name: "",
+        showName: false,
+        keys: ["/liked", "/", "/library", "/artists/local", "/albums/local", "/folders", "/stats"],
+      },
+      {
+        name: "",
+        showName: false,
+        keys: ["/favorites", "/cloud", "/download", "/streaming", "/history"],
+      },
+    ];
+
+    await settings.updateSidebarCustomize({
+      groups: reordered,
+      hiddenKeys: ["/"],
+      keepEmptyDivider: false,
+      nameWithDivider: false,
+      playlistOrder: { myLocal: [], myOnline: [], subscribed: [] },
+    });
+
+    expect(settings.appearance.sidebarHiddenKeys).toContain("/");
+    expect(mocks.set).toHaveBeenCalledWith("system.startupPage", "/liked");
+    expect(settings.system.system.startupPage).toBe("/liked");
+  });
+
+  it("仅剩最后 1 个可用可见导航项时禁止隐藏（忽略未启用模块）", async () => {
+    mocks.set.mockResolvedValue(undefined);
+    const settings = useSettingsStore();
+    const allKeysExceptLibrary = STATIC_NAV_PAGES.map((p) => p.key).filter(
+      (key) => key !== "/library" && key !== "/download",
+    );
+
+    await settings.updateSidebarCustomize({
+      groups: DEFAULT_SIDEBAR_NAV_GROUPS,
+      hiddenKeys: allKeysExceptLibrary,
+      keepEmptyDivider: false,
+      nameWithDivider: false,
+      playlistOrder: { myLocal: [], myOnline: [], subscribed: [] },
+    });
+
+    // /download 模块未开启，不算作可用可见项，因此 /library 为最后 1 项可用可见导航
+    expect(settings.canHideSidebarNavKey("/library")).toBe(false);
+    expect(await settings.hideSidebarKey("/library")).toBe(false);
+    expect(mocks.toastWarning).toHaveBeenCalledOnce();
+    expect(settings.appearance.sidebarHiddenKeys).not.toContain("/library");
+  });
+
+  it("批量保存或水合时均会守卫防止侧边栏静态导航为空", async () => {
+    const settings = useSettingsStore();
+
+    await settings.updateSidebarCustomize({
+      groups: DEFAULT_SIDEBAR_NAV_GROUPS,
+      hiddenKeys: STATIC_NAV_PAGES.map((p) => p.key),
+      keepEmptyDivider: false,
+      nameWithDivider: false,
+      playlistOrder: { myLocal: [], myOnline: [], subscribed: [] },
+    });
+    expect(settings.appearance.sidebarHiddenKeys).not.toContain("/");
+
+    localStorage.setItem(
+      "settings",
+      JSON.stringify({
+        appearance: { sidebarHiddenKeys: STATIC_NAV_PAGES.map((p) => p.key) },
+      }),
+    );
+    const pinia = createPinia().use(piniaPersistedstate);
+    createApp({}).use(pinia);
+    setActivePinia(pinia);
+    const rehydrated = useSettingsStore();
+    expect(rehydrated.appearance.sidebarHiddenKeys).not.toContain("/");
+  });
+
+  it("关闭模块导致当前启动页与唯一可见导航失效时自动回退", async () => {
+    mocks.set.mockResolvedValue(undefined);
+    const settings = useSettingsStore();
+    const hiddenExceptStreaming = STATIC_NAV_PAGES.map((p) => p.key).filter(
+      (key) => key !== "/streaming",
+    );
+
+    await settings.updateSidebarCustomize({
+      groups: DEFAULT_SIDEBAR_NAV_GROUPS,
+      hiddenKeys: hiddenExceptStreaming,
+      keepEmptyDivider: false,
+      nameWithDivider: false,
+      playlistOrder: { myLocal: [], myOnline: [], subscribed: [] },
+    });
+    expect(settings.system.system.startupPage).toBe("/streaming");
+
+    await settings.setSystem("streaming.enabled", false);
+    expect(settings.appearance.sidebarHiddenKeys).not.toContain("/");
+    expect(settings.system.system.startupPage).toBe("/");
+  });
+
+  it("resolveStartupPage 正确处理合法路径、模块关闭与无效路径兜底", () => {
+    const settings = useSettingsStore();
+    settings.appearance.sidebarHiddenKeys = ["/"];
+
+    settings.system.system.startupPage = "/favorites";
+    expect(resolveStartupPage(settings)).toBe("/favorites");
+
+    settings.system.download.enabled = false;
+    settings.system.system.startupPage = "/download";
+    expect(resolveStartupPage(settings)).toBe("/library");
+
+    settings.system.download.enabled = true;
+    expect(resolveStartupPage(settings)).toBe("/download");
+
+    settings.system.system.startupPage = "/not-a-valid-route";
+    expect(resolveStartupPage(settings)).toBe("/library");
   });
 });

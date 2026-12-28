@@ -1867,7 +1867,8 @@
       "showName": "Show group name in sidebar",
       "confirmResetTitle": "Reset to defaults?",
       "confirmResetDesc": "Groups, names, order and visibility will be reset to defaults!",
-      "featureDisabled": "Feature disabled"
+      "featureDisabled": "Feature disabled",
+      "keepAtLeastOne": "Keep at least 1 available navigation item visible"
     },
     "showQualitySwitch": {
       "label": "Show Quick Quality Switch",
@@ -2019,6 +2020,10 @@
       "duplicate": "This separator already exists",
       "empty": "Artist names will stay together",
       "reset": "Restore defaults"
+    },
+    "startupPage": {
+      "label": "Startup Page",
+      "description": "Default page opened on launch or when clicking the sidebar logo"
     },
     "rememberWindowState": {
       "label": "Remember Window State",

@@ -484,6 +484,8 @@ export interface SystemConfig {
   update: AppUpdateSettings;
   /** 系统配置 */
   system: {
+    /** 默认启动页路由 */
+    startupPage: string;
     /** 记忆窗口状态 */
     rememberWindowState: boolean;
     /** 开启无边框主窗口 */

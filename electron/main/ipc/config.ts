@@ -40,6 +40,7 @@ import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
 import { syncVocalSettings } from "./vocalBalance";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
 import { UPDATE_CHANNELS } from "@shared/types/settings";
+import { isStaticNavPage } from "@shared/constants/navigation";
 import type { EqualizerSettings } from "@shared/types/settings";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
 import { cancelKugouQrLogin } from "@main/apis/kugou/modules/login_qr";
@@ -195,6 +196,12 @@ export const registerConfigIpc = (): void => {
     }
     if (keyPath === "update.channel" && !UPDATE_CHANNELS.some((channel) => channel === value)) {
       throw new Error(`无效的更新通道: ${String(value)}`);
+    }
+    if (
+      keyPath === "system.startupPage" &&
+      (typeof value !== "string" || !isStaticNavPage(value))
+    ) {
+      throw new Error(`无效的默认启动页: ${String(value)}`);
     }
     const previousEqualizer =
       keyPath === "player.equalizer" ? store.get("player.equalizer") : undefined;

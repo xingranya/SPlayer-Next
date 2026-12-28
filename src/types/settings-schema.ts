@@ -38,7 +38,7 @@ export interface SettingItem {
   /** store 绑定路径，如 { store: "settings", path: "lyric.fontSize" } */
   binding?: { store: "settings" | "theme"; path: string };
   /** select 选项 */
-  options?: SettingOption[];
+  options?: SettingOption[] | (() => SettingOption[]);
   /** slider / number 数值边界 */
   min?: number;
   max?: number;

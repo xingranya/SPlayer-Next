@@ -152,6 +152,61 @@ describe("主窗口启动交接", () => {
     await expect(shown).rejects.toThrow("主窗口已关闭");
     expect(mocks.main.show).not.toHaveBeenCalled();
   });
+
+  it("按 system.startupPage 构建 initialHash，并在模块关闭或非法路径时兜底回退", async () => {
+    mocks.settings["system.startupPage"] = "/liked";
+    let service = await import("./main");
+    service.createMainWindow();
+    expect(mocks.main.loadFile).toHaveBeenLastCalledWith(expect.any(String), { hash: "/liked" });
+
+    vi.resetModules();
+    mocks.settings["system.startupPage"] = "/download";
+    mocks.settings["download.enabled"] = true;
+    service = await import("./main");
+    service.createMainWindow();
+    expect(mocks.main.loadFile).toHaveBeenLastCalledWith(expect.any(String), {
+      hash: "/download",
+    });
+
+    vi.resetModules();
+    mocks.settings["system.startupPage"] = "/download";
+    mocks.settings["download.enabled"] = false;
+    service = await import("./main");
+    service.createMainWindow();
+    expect(mocks.main.loadFile).toHaveBeenLastCalledWith(expect.any(String), { hash: "/" });
+
+    vi.resetModules();
+    mocks.settings["system.startupPage"] = "/streaming";
+    mocks.settings["streaming.enabled"] = false;
+    service = await import("./main");
+    service.createMainWindow();
+    expect(mocks.main.loadFile).toHaveBeenLastCalledWith(expect.any(String), { hash: "/" });
+
+    vi.resetModules();
+    mocks.settings["system.startupPage"] = "/unknown-route";
+    service = await import("./main");
+    service.createMainWindow();
+    expect(mocks.main.loadFile).toHaveBeenLastCalledWith(expect.any(String), { hash: "/" });
+  });
+
+  it("未完成引导或未同意最新协议时仍优先进入引导或协议页", async () => {
+    mocks.settings["system.startupPage"] = "/liked";
+    mocks.settings["system.onboardingCompleted"] = false;
+    let service = await import("./main");
+    service.createMainWindow();
+    expect(mocks.main.loadFile).toHaveBeenLastCalledWith(expect.any(String), {
+      hash: "/onboarding",
+    });
+
+    vi.resetModules();
+    mocks.settings["system.onboardingCompleted"] = true;
+    mocks.settings["system.agreedAgreementVersion"] = 0;
+    service = await import("./main");
+    service.createMainWindow();
+    expect(mocks.main.loadFile).toHaveBeenLastCalledWith(expect.any(String), {
+      hash: "/agreement-update",
+    });
+  });
 });
 
 it("macOS 全屏隐藏等待退出全屏事件，避免留下黑色空间", async () => {

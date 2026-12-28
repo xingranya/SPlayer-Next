@@ -26,7 +26,8 @@ import SPopselect from "@/components/ui/SPopselect.vue";
 const { t } = useI18n();
 const router = useRouter();
 const route = useRoute();
-const { appearance, system: systemSettings } = useSettingsStore();
+const settings = useSettingsStore();
+const { appearance, system: systemSettings } = settings;
 const status = useStatusStore();
 const playlistStore = usePlaylistStore();
 const userStore = useUserStore();
@@ -246,15 +247,16 @@ const onMenuContextMenu = (event: MouseEvent): void => {
 
 const contextMenuItems = computed<DropdownMenuItem[]>(() => {
   const target = contextTargetKey.value;
-  const entry = SIDEBAR_NAV_META[target];
-  // 歌单项（/collection/ 前缀）与可隐藏导航项均支持右键隐藏
-  const hideable = entry ? !entry.pinned : target.startsWith("/collection/");
+  const isStaticNav = !!SIDEBAR_NAV_META[target];
+  // 歌单项（/collection/ 前缀）与静态导航项均支持右键隐藏；最后 1 个可用静态导航项禁止隐藏
+  const hideable = isStaticNav || target.startsWith("/collection/");
   return [
     {
       key: "hide",
       label: t("nav.menu.hideFromSidebar"),
       icon: markRaw(IconLucideEyeOff),
       show: hideable,
+      disabled: isStaticNav && !settings.canHideSidebarNavKey(target),
     },
     {
       key: "customize",
@@ -267,9 +269,7 @@ const contextMenuItems = computed<DropdownMenuItem[]>(() => {
 const onContextMenuSelect = (key: string): void => {
   if (key === "hide") {
     const target = contextTargetKey.value;
-    if (target && !appearance.sidebarHiddenKeys.includes(target)) {
-      appearance.sidebarHiddenKeys.push(target);
-    }
+    if (target) void settings.hideSidebarKey(target);
     return;
   }
   if (key === "customize") settingsDialog.show("appearance", "sidebarCustomize");

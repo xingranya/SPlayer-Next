@@ -2,6 +2,7 @@
 import { useSettingsStore } from "@/stores/settings";
 import { useWindowControls } from "@/composables/useWindowControls";
 import { CURRENT_AGREEMENT_VERSION } from "@shared/constants/agreement";
+import { resolveStartupPage } from "@/utils/sidebarNav";
 
 const router = useRouter();
 const settings = useSettingsStore();
@@ -9,14 +10,14 @@ const { quit } = useWindowControls();
 
 const accepting = ref(false);
 
-/** 用户重新同意协议后,写回版本号并跳回主页 */
+/** 用户重新同意协议后,写回版本号并跳回默认启动页 */
 const onAccept = async (): Promise<void> => {
   if (accepting.value) return;
   accepting.value = true;
   try {
     if (!(await settings.setSystem("system.agreedAgreementVersion", CURRENT_AGREEMENT_VERSION)))
       return;
-    await router.replace("/");
+    await router.replace(resolveStartupPage(settings));
   } finally {
     accepting.value = false;
   }

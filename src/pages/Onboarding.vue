@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useSettingsStore } from "@/stores/settings";
 import { CURRENT_AGREEMENT_VERSION } from "@shared/constants/agreement";
+import { resolveStartupPage } from "@/utils/sidebarNav";
 import WindowControls from "@/components/layout/WindowControls.vue";
 import StepWelcome from "@/components/onboarding/StepWelcome.vue";
 import StepPreferences from "@/components/onboarding/StepPreferences.vue";
@@ -46,7 +47,7 @@ const goBack = (): void => {
 
 const completing = ref(false);
 
-/** 保存协议版本和引导状态后进入主页 */
+/** 保存协议版本和引导状态后进入默认启动页 */
 const complete = async (): Promise<void> => {
   if (completing.value) return;
   completing.value = true;
@@ -54,7 +55,7 @@ const complete = async (): Promise<void> => {
     if (!(await settings.setSystem("system.agreedAgreementVersion", CURRENT_AGREEMENT_VERSION)))
       return;
     if (!(await settings.setSystem("system.onboardingCompleted", true))) return;
-    await router.replace("/");
+    await router.replace(resolveStartupPage(settings));
   } finally {
     completing.value = false;
   }

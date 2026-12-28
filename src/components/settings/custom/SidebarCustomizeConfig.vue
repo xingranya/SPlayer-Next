@@ -9,12 +9,18 @@ import {
   SIDEBAR_GROUP_MY_PLAYLISTS,
   SIDEBAR_GROUP_SUBSCRIBED,
 } from "@/types/settings";
-import { SIDEBAR_NAV_META, applySavedOrder, isNavFeatureOff } from "@/utils/sidebarNav";
+import {
+  SIDEBAR_NAV_META,
+  applySavedOrder,
+  canHideStaticNavKey,
+  isNavFeatureOff,
+} from "@/utils/sidebarNav";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useUserStore } from "@/stores/user";
 import { dialog } from "@/composables/useDialog";
+import { toast } from "@/composables/useToast";
 
 defineOptions({ inheritAttrs: false });
 
@@ -187,7 +193,7 @@ interface EditorRow {
   key: string;
   label: string;
   icon?: Component;
-  hideable: boolean;
+  canHide: boolean;
   featureOff: boolean;
 }
 
@@ -202,7 +208,7 @@ const editorGroups = computed(() =>
         key,
         label: entry ? t(entry.labelKey) : key,
         icon: entry?.icon,
-        hideable: !entry?.pinned,
+        canHide: canHideStaticNavKey(key, groups.value, hidden.value, settings.system),
         featureOff: !!entry && isNavFeatureOff(entry, settings.system),
       };
     }),
@@ -251,8 +257,18 @@ const subscribedRows = computed(() =>
 const isHidden = (key: string): boolean => hidden.value.includes(key);
 
 const toggleHidden = (key: string): void => {
-  if (isHidden(key)) hidden.value = hidden.value.filter((item) => item !== key);
-  else hidden.value = [...hidden.value, key];
+  if (isHidden(key)) {
+    hidden.value = hidden.value.filter((item) => item !== key);
+    return;
+  }
+  if (
+    SIDEBAR_NAV_META[key] &&
+    !canHideStaticNavKey(key, groups.value, hidden.value, settings.system)
+  ) {
+    toast.warning(t("settings.sidebarCustomize.keepAtLeastOne"));
+    return;
+  }
+  hidden.value = [...hidden.value, key];
 };
 
 const setGroupName = (index: number, name: string): void => {
@@ -278,20 +294,22 @@ const removeGroup = (index: number): void => {
   bump();
 };
 
-const handleConfirm = (): void => {
-  settings.appearance.sidebarNavGroups = groups.value.map((group) => ({
-    name: group.name.trim(),
-    showName: group.showName,
-    keys: [...group.keys],
-  }));
-  settings.appearance.sidebarHiddenKeys = hidden.value.filter((key) => key !== "/");
-  settings.appearance.sidebarKeepEmptyDivider = keepEmptyDivider.value;
-  settings.appearance.sidebarNameWithDivider = nameWithDivider.value;
-  settings.appearance.sidebarPlaylistOrder = {
-    myLocal: [...playlistOrder.value.myLocal],
-    myOnline: [...playlistOrder.value.myOnline],
-    subscribed: [...playlistOrder.value.subscribed],
-  };
+const handleConfirm = async (): Promise<void> => {
+  await settings.updateSidebarCustomize({
+    groups: groups.value.map((group) => ({
+      name: group.name.trim(),
+      showName: group.showName,
+      keys: [...group.keys],
+    })),
+    hiddenKeys: [...hidden.value],
+    keepEmptyDivider: keepEmptyDivider.value,
+    nameWithDivider: nameWithDivider.value,
+    playlistOrder: {
+      myLocal: [...playlistOrder.value.myLocal],
+      myOnline: [...playlistOrder.value.myOnline],
+      subscribed: [...playlistOrder.value.subscribed],
+    },
+  });
   open.value = false;
 };
 
@@ -402,20 +420,26 @@ const handleReset = async (): Promise<void> => {
               <span v-if="row.featureOff" class="shrink-0 text-xs text-on-surface-variant/50">
                 {{ t("settings.sidebarCustomize.featureDisabled") }}
               </span>
-              <SButton
-                v-if="row.hideable"
-                variant="tertiary"
-                :size="26"
-                :icon-size="15"
-                round
-                @click="toggleHidden(row.key)"
+              <STooltip
+                :content="t('settings.sidebarCustomize.keepAtLeastOne')"
+                :disabled="row.canHide"
               >
-                <template #icon>
-                  <IconLucideEyeOff v-if="isHidden(row.key)" />
-                  <IconLucideEye v-else />
-                </template>
-              </SButton>
-              <div v-else class="size-6.5 shrink-0" />
+                <span class="inline-flex shrink-0">
+                  <SButton
+                    variant="tertiary"
+                    :size="26"
+                    :icon-size="15"
+                    round
+                    :disabled="!row.canHide"
+                    @click="toggleHidden(row.key)"
+                  >
+                    <template #icon>
+                      <IconLucideEyeOff v-if="isHidden(row.key)" />
+                      <IconLucideEye v-else />
+                    </template>
+                  </SButton>
+                </span>
+              </STooltip>
             </div>
             <div
               v-if="group.rows.length === 0"
