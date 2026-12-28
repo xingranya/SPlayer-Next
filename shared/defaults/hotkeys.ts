@@ -134,6 +134,12 @@ export const HOTKEY_ACTIONS: HotkeyActionMeta[] = [
     allowGlobal: false,
   },
   {
+    id: "view.openCommandPalette",
+    labelKey: "settings.hotkeys.actions.openCommandPalette",
+    defaultBinding: { inApp: "CommandOrControl+K", global: null },
+    allowGlobal: false,
+  },
+  {
     id: "view.searchInPage",
     labelKey: "settings.hotkeys.actions.searchInPage",
     defaultBinding: { inApp: "/", global: null },

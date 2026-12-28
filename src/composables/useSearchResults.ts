@@ -7,6 +7,8 @@ import type { LinkType } from "@/utils/link";
 import type { Track, TrackSource } from "@shared/types/player";
 import type { LibraryQuickSearchResult } from "@shared/types/library";
 import * as player from "@/core/player";
+import { useStatusStore } from "@/stores/status";
+import { setPlayerExpanded } from "@/services/playerTransition";
 import type { SearchCommandItem, SearchCommandSection } from "@/composables/useSearchCommands";
 import IconLucideMusic from "~icons/lucide/music";
 import IconLucideUser from "~icons/lucide/user";
@@ -32,6 +34,7 @@ const REPEAT_PLAY_COUNT = 2;
 export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
   const { t } = useI18n();
   const data = useDataStore();
+  const status = useStatusStore();
 
   const suggest = shallowRef<SuggestData>(EMPTY_SUGGEST);
   const localResult = shallowRef<LibraryQuickSearchResult>(EMPTY_LOCAL);
@@ -123,12 +126,15 @@ export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
         break;
       case "artist":
         navigateToArtist(name, { source, artistId: id });
+        if (status.isPlayerExpanded) setPlayerExpanded(false);
         break;
       case "album":
         navigateToAlbum(name, { source, albumId: id });
+        if (status.isPlayerExpanded) setPlayerExpanded(false);
         break;
       case "playlist":
         navigateToPlaylist(id, { source, name });
+        if (status.isPlayerExpanded) setPlayerExpanded(false);
         break;
     }
   };
@@ -195,7 +201,10 @@ export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
             id: `local-artist-${artist.name}`,
             label: artist.name,
             local: true,
-            action: pick(() => navigateToArtist(artist.name)),
+            action: pick(() => {
+              navigateToArtist(artist.name);
+              if (status.isPlayerExpanded) setPlayerExpanded(false);
+            }),
           })),
           ...online.artists.map((entry) => toOnlineItem("artist", entry)),
         ],
@@ -210,7 +219,10 @@ export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
             label: album.name,
             subtitle: album.artist || undefined,
             local: true,
-            action: pick(() => navigateToAlbum(album.name)),
+            action: pick(() => {
+              navigateToAlbum(album.name);
+              if (status.isPlayerExpanded) setPlayerExpanded(false);
+            }),
           })),
           ...online.albums.map((entry) => toOnlineItem("album", entry)),
         ],

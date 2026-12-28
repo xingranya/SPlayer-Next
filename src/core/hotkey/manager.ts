@@ -9,17 +9,19 @@
 
 import { watch } from "vue";
 import { useHotkeyStore } from "@/stores/hotkey";
+import { useStatusStore } from "@/stores/status";
 import { isMac } from "@/utils/config";
 import { parseAccelerator, matchParsed, type ParsedAccelerator } from "@shared/utils/accelerator";
 import type { HotkeyActionId } from "@shared/types/hotkey";
+import { isHotkeyRecording } from "./recorder";
 import { buildRegistry, dispatch } from "./registry";
 
 /**
- * 焦点元素是否吃掉快捷键
- * - input/textarea/select/contenteditable：拦截所有按键
- * - button / role=button：保留 Enter 激活；Space 命中应用快捷键时由快捷键优先处理
+ * 判断当前焦点元素是否应拦截常规快捷键
+ * @param event - 键盘事件
+ * @returns 是否处于可编辑元素或需保留 Enter 的按钮上
  */
-const isInputFocused = (event: KeyboardEvent): boolean => {
+const isEditableElementFocused = (event: KeyboardEvent): boolean => {
   const el = document.activeElement as HTMLElement | null;
   if (!el) return false;
   if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
@@ -29,6 +31,14 @@ const isInputFocused = (event: KeyboardEvent): boolean => {
   }
   return false;
 };
+
+/** 判断加速键是否包含至少一个主修饰键，避免单键改绑穿透输入框 */
+const hasPrimaryModifier = (parsed: ParsedAccelerator): boolean =>
+  parsed.ctrl || parsed.meta || parsed.alt;
+
+/** 判断是否为无修饰键的 Escape 按键 */
+const isPlainEscape = (event: KeyboardEvent): boolean =>
+  event.code === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
 
 /** 预解析后的 inApp 绑定表，每次 bindings 变化时重建 */
 let compiled: Array<{ id: HotkeyActionId; parsed: ParsedAccelerator }> = [];
@@ -60,8 +70,31 @@ const REPEATABLE_ACTIONS = new Set<HotkeyActionId>([
 
 /** 全局 keydown 处理 */
 const onKeyDown = (event: KeyboardEvent): void => {
-  if (event.isComposing) return;
-  if (isInputFocused(event)) return;
+  if (event.isComposing || isHotkeyRecording()) return;
+
+  const editableFocused = isEditableElementFocused(event);
+  // 命令面板开启或可编辑元素内，无修饰 Escape 直接透传交由弹窗或组件处理
+  if (isPlainEscape(event) && (editableFocused || useStatusStore().searchOpen)) {
+    return;
+  }
+
+  if (editableFocused) {
+    // 输入框聚焦时仅例外放行带主修饰键的命令面板快捷键
+    const commandPaletteEntry = compiled.find((entry) => entry.id === "view.openCommandPalette");
+    if (
+      commandPaletteEntry &&
+      hasPrimaryModifier(commandPaletteEntry.parsed) &&
+      matchParsed(event, commandPaletteEntry.parsed)
+    ) {
+      if (event.repeat) {
+        event.preventDefault();
+        return;
+      }
+      if (dispatch(commandPaletteEntry.id)) event.preventDefault();
+    }
+    return;
+  }
+
   for (const entry of compiled) {
     if (matchParsed(event, entry.parsed)) {
       // 长按只对调整类动作生效，避免播放/暂停、切歌等被连续触发

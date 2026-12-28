@@ -5,6 +5,7 @@
  */
 
 import type { HotkeyActionId } from "@shared/types/hotkey";
+import { useCommandPalette } from "@/composables/useCommandPalette";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import * as player from "@/core/player";
@@ -93,7 +94,11 @@ export const buildRegistry = (): void => {
   });
   // 打开搜索
   handlers.set("view.openSearch", () => {
-    useStatusStore().searchOpen = true;
+    useCommandPalette().openSearch();
+  });
+  // 切换命令面板
+  handlers.set("view.openCommandPalette", () => {
+    useCommandPalette().toggleCommandPalette();
   });
   // 聚焦页面内搜索框
   handlers.set("view.searchInPage", (): boolean => {

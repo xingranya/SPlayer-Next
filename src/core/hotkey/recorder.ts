@@ -14,7 +14,17 @@
  * - 失焦：自动取消
  */
 
+import { getCurrentScope, onScopeDispose, ref } from "vue";
 import { eventToAccelerator } from "@shared/utils/accelerator";
+
+/** 当前活跃录制器数量，用于在捕获阶段优先阻止全局应用内快捷键误触发 */
+let activeRecorderCount = 0;
+
+/**
+ * 判断当前是否处于快捷键录制态
+ * @returns 是否有录制器正在等待按键输入
+ */
+export const isHotkeyRecording = (): boolean => activeRecorderCount > 0;
 
 interface UseHotkeyRecorderOptions {
   /** 平台（用于显示 + accelerator 反推） */
@@ -53,6 +63,7 @@ export const useHotkeyRecorder = (options: UseHotkeyRecorderOptions) => {
 
   const isRecording = ref(false);
   const current = ref<string>("");
+  let recordingCounted = false;
 
   const handleKeyDown = (event: KeyboardEvent): void => {
     if (!isRecording.value) return;
@@ -113,6 +124,10 @@ export const useHotkeyRecorder = (options: UseHotkeyRecorderOptions) => {
   const cleanup = (): void => {
     window.removeEventListener("keydown", handleKeyDown, { capture: true });
     window.removeEventListener("blur", handleBlur);
+    if (recordingCounted) {
+      activeRecorderCount = Math.max(0, activeRecorderCount - 1);
+      recordingCounted = false;
+    }
     onRecordingChange?.(false);
   };
 
@@ -120,6 +135,10 @@ export const useHotkeyRecorder = (options: UseHotkeyRecorderOptions) => {
     if (isRecording.value) return;
     isRecording.value = true;
     current.value = "";
+    if (!recordingCounted) {
+      activeRecorderCount += 1;
+      recordingCounted = true;
+    }
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     window.addEventListener("blur", handleBlur);
     onRecordingChange?.(true);
@@ -132,6 +151,12 @@ export const useHotkeyRecorder = (options: UseHotkeyRecorderOptions) => {
     cleanup();
     onCancel?.();
   };
+
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      if (isRecording.value) cancel();
+    });
+  }
 
   return {
     isRecording,

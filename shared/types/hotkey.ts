@@ -21,6 +21,7 @@ export type HotkeyActionId =
   | "view.togglePlayer"
   | "view.togglePlaylist"
   | "view.openSearch"
+  | "view.openCommandPalette"
   | "view.searchInPage"
   | "view.openSettings";
 

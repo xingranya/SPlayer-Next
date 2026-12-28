@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ComponentPublicInstance } from "vue";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import { useCopyText } from "@/composables/useCopyText";
 import IconLucideCopy from "~icons/lucide/copy";
@@ -27,6 +28,28 @@ type SearchInputMenuKey = "copy" | "paste" | "pasteSearch";
 const inputSelection = ref({ start: 0, end: 0 });
 /** 触发右键菜单的输入框 */
 const inputEl = ref<HTMLInputElement | null>(null);
+/** SInput 组件实例引用 */
+const sInputRef = ref<ComponentPublicInstance | null>(null);
+
+/** 聚焦内部输入框 */
+const focus = (): void => {
+  const root = sInputRef.value?.$el as HTMLElement | undefined;
+  if (!root) return;
+  const target = root instanceof HTMLInputElement ? root : root.querySelector("input");
+  target?.focus();
+};
+
+/**
+ * 捕获阶段拦截 IME 组合态下的 Escape，避免 SInput 失焦或关闭外层弹窗
+ * @param event - 键盘事件
+ */
+const onKeydownCapture = (event: KeyboardEvent): void => {
+  if (event.key === "Escape" && event.isComposing) {
+    event.stopPropagation();
+  }
+};
+
+defineExpose({ focus });
 
 const selectedText = computed(() =>
   props.modelValue.slice(inputSelection.value.start, inputSelection.value.end),
@@ -117,12 +140,14 @@ const onMenuSelect = async (key: string): Promise<void> => {
 <template>
   <SContextMenu :items="menuItems" @select="onMenuSelect">
     <SInput
+      ref="sInputRef"
       :model-value="modelValue"
       :placeholder="placeholder"
       size="large"
       clearable
       @update:model-value="emit('update:modelValue', $event)"
       @contextmenu="onContextMenu"
+      @keydown.capture="onKeydownCapture"
       @keydown="emit('keydown', $event)"
     >
       <template #prefix>

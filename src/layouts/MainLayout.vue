@@ -12,6 +12,7 @@ import {
   playerTransitionActive,
   cancelPlayerTransition,
 } from "@/services/playerTransition";
+import CommandPaletteDialog from "@/components/layout/CommandPaletteDialog.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -221,6 +222,8 @@ const playerBarInnerClass = computed(() => {
   <SDialogProvider />
   <!-- 全屏播放器 -->
   <FullPlayer v-if="fullPlayerLoaded" @vue:mounted="fullPlayerReady = true" />
+  <!-- 全局命令面板 -->
+  <CommandPaletteDialog />
   <!-- 全局设置 -->
   <SettingsDialog />
   <!-- 更新弹窗 -->

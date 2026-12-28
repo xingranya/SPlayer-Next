@@ -245,9 +245,18 @@
     "searchGoto": "搜索「{keyword}」",
     "searchCommandHint": "搜索歌曲，或输入 / 进入命令模式",
     "searchCommandTip": "输入关键词，跳转设置项、页面或执行常用操作",
+    "commandPlaceholder": "输入命令，或搜索歌单、队列、设备与设置",
+    "commandEmpty": "暂无匹配命令",
+    "commandPlaylistEmpty": "该歌单暂无歌曲",
+    "commandPlaylistPlayFailed": "歌单加载失败，无法播放",
     "searchSection": {
+      "all": "全部",
       "quick": "快捷",
       "history": "搜索历史",
+      "playlists": "歌单",
+      "queue": "播放队列",
+      "devices": "音频设备",
+      "theme": "外观主题",
       "pages": "页面",
       "actions": "操作"
     },
@@ -255,7 +264,9 @@
     "searchFooter": {
       "select": "选择",
       "run": "执行",
-      "command": "命令"
+      "command": "命令",
+      "filter": "筛选",
+      "playPlaylist": "播放歌单"
     },
     "searchMenu": {
       "copy": "复制",
@@ -1249,6 +1260,7 @@
         "togglePlayer": "展开 / 收起播放界面",
         "togglePlaylist": "展开 / 收起播放列表",
         "openSearch": "打开搜索",
+        "openCommandPalette": "打开命令面板",
         "searchInPage": "页面内搜索",
         "openSettings": "打开设置"
       }

@@ -245,9 +245,18 @@
     "searchGoto": "Search for \"{keyword}\"",
     "searchCommandHint": "Search songs, or type / for commands",
     "searchCommandTip": "Type to jump to a setting or page, or run a common action",
+    "commandPlaceholder": "Type a command, or search playlists, queue, devices & settings",
+    "commandEmpty": "No matching commands",
+    "commandPlaylistEmpty": "This playlist has no tracks",
+    "commandPlaylistPlayFailed": "Failed to load playlist for playback",
     "searchSection": {
+      "all": "All",
       "quick": "Quick",
       "history": "Recent searches",
+      "playlists": "Playlists",
+      "queue": "Queue",
+      "devices": "Audio Devices",
+      "theme": "Theme",
       "pages": "Pages",
       "actions": "Actions"
     },
@@ -255,7 +264,9 @@
     "searchFooter": {
       "select": "Select",
       "run": "Run",
-      "command": "Commands"
+      "command": "Commands",
+      "filter": "Filter",
+      "playPlaylist": "Play playlist"
     },
     "searchMenu": {
       "copy": "Copy",
@@ -1249,6 +1260,7 @@
         "togglePlayer": "Expand / collapse player view",
         "togglePlaylist": "Show / hide playlist",
         "openSearch": "Open search",
+        "openCommandPalette": "Open command palette",
         "searchInPage": "Search in page",
         "openSettings": "Open settings"
       }
