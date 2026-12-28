@@ -264,16 +264,18 @@ export interface McpSettings {
 }
 
 /** 网络代理协议 */
-export type NetworkProxyProtocol = "off" | "http" | "https" | "socks5";
+export type NetworkProxyProtocol = "off" | "system" | "http" | "https" | "socks5";
 
 /** 网络代理配置 */
 export interface NetworkProxySettings {
-  /** 代理协议；off 时不改变原始请求路径 */
+  /** 代理协议；off 时强制直连，system 时跟随系统代理 */
   protocol: NetworkProxyProtocol;
   /** 代理服务器地址 */
   host: string;
   /** 代理服务器端口 */
   port: number;
+  /** 是否信任操作系统根证书库 */
+  useSystemCA: boolean;
 }
 
 /** 外部 API 服务运行时状态 */

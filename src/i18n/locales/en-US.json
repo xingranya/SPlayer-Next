@@ -2053,11 +2053,16 @@
     },
     "networkProxyProtocol": {
       "label": "Network Proxy",
-      "description": "Configure a manual proxy for online requests",
-      "off": "Proxy off",
+      "description": "Direct when off; Follow System Proxy mainly applies to Chromium and env-var proxies. For system PAC/NTLM proxies or main-process requests and audio streams, manual proxy is recommended",
+      "off": "Off (Direct)",
+      "system": "Follow System Proxy",
       "http": "HTTP proxy",
       "https": "HTTPS proxy",
       "socks5": "SOCKS5 proxy"
+    },
+    "networkProxyUseSystemCA": {
+      "label": "Trust System Root Certificates",
+      "description": "Also trust OS root CA certificates for main-process requests without restart, useful in corporate proxy or self-signed environments"
     },
     "networkProxyHost": {
       "label": "Proxy server",

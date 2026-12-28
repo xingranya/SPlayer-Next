@@ -29,7 +29,7 @@ import { startServer } from "@main/server";
 import { startMcpServer } from "@main/services/mcp/http";
 import { initUpdater } from "@main/services/updater";
 import { coreLog, initLogger } from "@main/utils/logger";
-import { initNetworkProxy } from "@main/utils/proxy";
+import { initNetworkProxy, initReadyNetworkProxy } from "@main/utils/proxy";
 import { isAppQuitting } from "@main/utils/lifecycle";
 import { initAppLifecycle } from "./lifecycle";
 import {
@@ -109,11 +109,13 @@ export const initApp = (): void => {
   // 注册缓存协议方案
   registerCacheScheme();
   // 其他初始化
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     electronApp.setAppUserModelId("top.imsyy.splayer-next");
     // 注册 cache:// 协议处理
     handleCacheProtocol();
     handleCacheProtocolOnPartition(MAIN_PARTITION);
+    // 等待全局 fetch 与各会话代理设置就绪后再创建主窗口与发起首批网络请求
+    await initReadyNetworkProxy();
     app.on("browser-window-created", (_, window) => {
       optimizer.watchWindowShortcuts(window);
     });

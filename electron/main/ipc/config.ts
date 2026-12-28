@@ -50,11 +50,11 @@ import { cancelKugouQrLogin } from "@main/apis/kugou/modules/login_qr";
  * @param value - 新值
  * @param previousEqualizer - 整组均衡器保存前的配置
  */
-const applyConfigChange = (
+const applyConfigChange = async (
   keyPath: string,
   value: unknown,
   previousEqualizer?: EqualizerSettings,
-): void => {
+): Promise<void> => {
   switch (keyPath) {
     case "system":
     case "system.vocalSeparationEnabled":
@@ -168,9 +168,7 @@ const applyConfigChange = (
       break;
   }
   if (keyPath.startsWith("system.networkProxy")) {
-    syncEngineProxy();
-    applyGlobalFetchProxy().catch((err) => systemLog.warn("[proxy] apply fetch proxy failed", err));
-    applySessionsProxy().catch((err) => systemLog.warn("[proxy] apply sessions proxy failed", err));
+    await syncAllNetworkProxy();
   }
   // 桌面歌词配置变更广播到所有窗口
   if (keyPath.startsWith("desktopLyric.")) {
@@ -186,10 +184,19 @@ const applyConfigChange = (
   }
 };
 
+/** 同步网络代理与系统 CA 配置到引擎、全局 fetch 与全部会话 */
+const syncAllNetworkProxy = async (): Promise<void> => {
+  syncEngineProxy();
+  await Promise.all([
+    applyGlobalFetchProxy().catch((err) => systemLog.warn("[proxy] apply fetch proxy failed", err)),
+    applySessionsProxy().catch((err) => systemLog.warn("[proxy] apply sessions proxy failed", err)),
+  ]);
+};
+
 /** 注册配置相关 IPC */
 export const registerConfigIpc = (): void => {
   ipcMain.handle("config:get", (_event, keyPath: string) => store.get(keyPath as ConfigPath));
-  ipcMain.handle("config:set", (_event, keyPath: string, value: unknown) => {
+  ipcMain.handle("config:set", async (_event, keyPath: string, value: unknown) => {
     if (keyPath === "update.channel" && getUpdateState().phase === "installing") {
       throw new Error("安装启动中，无法切换更新通道");
     }
@@ -200,30 +207,32 @@ export const registerConfigIpc = (): void => {
       keyPath === "player.equalizer" ? store.get("player.equalizer") : undefined;
     store.setAndFlush(keyPath, value);
     try {
-      applyConfigChange(keyPath, value, previousEqualizer);
+      await applyConfigChange(keyPath, value, previousEqualizer);
     } catch (error) {
       systemLog.error(`[config] 应用已保存的配置失败: ${keyPath}`, error);
     }
   });
   ipcMain.handle("config:getAll", () => store.store);
-  ipcMain.handle("config:reset", () => {
+  ipcMain.handle("config:reset", async () => {
     if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法重置配置");
     store.clear();
     pruneLocalLyricRepos();
     syncVocalSettings();
     syncUpdateChannel();
     refreshPowerBlocker();
+    await syncAllNetworkProxy();
     return store.store;
   });
 
   /** 替换整盘配置 */
-  ipcMain.handle("config:replaceAll", (_event, payload: unknown) => {
+  ipcMain.handle("config:replaceAll", async (_event, payload: unknown) => {
     if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法替换配置");
     store.replaceAll(payload);
     pruneLocalLyricRepos();
     syncVocalSettings();
     syncUpdateChannel();
     refreshPowerBlocker();
+    await syncAllNetworkProxy();
     return store.store;
   });
 

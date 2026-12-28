@@ -2053,11 +2053,16 @@
     },
     "networkProxyProtocol": {
       "label": "网络代理",
-      "description": "为在线请求配置手动代理",
-      "off": "关闭代理",
+      "description": "关闭时强制直连；跟随系统代理主要用于浏览器/渲染层与环境变量代理通道，若遇系统级 PAC/NTLM 代理或部分主进程请求与音频流需要走代理，建议使用手动代理配置",
+      "off": "关闭（强制直连）",
+      "system": "跟随系统代理",
       "http": "HTTP 代理",
       "https": "HTTPS 代理",
       "socks5": "SOCKS5 代理"
+    },
+    "networkProxyUseSystemCA": {
+      "label": "信任系统根证书",
+      "description": "为主进程后台请求额外加载操作系统受信任的根证书（无需重启），适用于企业代理或自签名证书环境"
     },
     "networkProxyHost": {
       "label": "代理服务器地址",

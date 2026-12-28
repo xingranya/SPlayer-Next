@@ -6,6 +6,12 @@ import ExternalApiStatusCard from "@/components/settings/custom/ExternalApiStatu
 import LastfmPanel from "@/components/settings/custom/LastfmPanel.vue";
 import IconLucideGlobe from "~icons/lucide/globe";
 
+/** 当前是否处于手动代理协议模式（非关闭且非跟随系统） */
+const isManualProxyMode = (): boolean => {
+  const protocol = useSettingsStore().system.system.networkProxy.protocol;
+  return protocol !== "off" && protocol !== "system";
+};
+
 const servicesCategory: SettingCategory = {
   id: "services",
   icon: IconLucideGlobe,
@@ -19,15 +25,13 @@ const servicesCategory: SettingCategory = {
           binding: { store: "settings", path: "system.system.networkProxy.protocol" },
           options: [
             { value: "off", labelKey: "settings.networkProxyProtocol.off" },
+            { value: "system", labelKey: "settings.networkProxyProtocol.system" },
             { value: "http", labelKey: "settings.networkProxyProtocol.http" },
             { value: "https", labelKey: "settings.networkProxyProtocol.https" },
             { value: "socks5", labelKey: "settings.networkProxyProtocol.socks5" },
           ],
           defaultValue: "off",
-          childrenCondition: () => {
-            const p = useSettingsStore().system.system.networkProxy.protocol;
-            return p !== "off";
-          },
+          childrenCondition: isManualProxyMode,
           children: [
             {
               key: "networkProxyHost",
@@ -35,7 +39,7 @@ const servicesCategory: SettingCategory = {
               binding: { store: "settings", path: "system.system.networkProxy.host" },
               defaultValue: "127.0.0.1",
               placeholderKey: "settings.networkProxyHost.placeholder",
-              disabled: () => useSettingsStore().system.system.networkProxy.protocol === "off",
+              disabled: () => !isManualProxyMode(),
             },
             {
               key: "networkProxyPort",
@@ -44,11 +48,12 @@ const servicesCategory: SettingCategory = {
               min: 1,
               max: 65535,
               defaultValue: 7890,
-              disabled: () => useSettingsStore().system.system.networkProxy.protocol === "off",
+              disabled: () => !isManualProxyMode(),
             },
             {
               key: "networkProxyTest",
               type: "button",
+              disabled: () => !isManualProxyMode(),
               action: async () => {
                 const { t } = i18n.global;
                 try {
@@ -61,6 +66,12 @@ const servicesCategory: SettingCategory = {
               },
             },
           ],
+        },
+        {
+          key: "networkProxyUseSystemCA",
+          type: "switch",
+          binding: { store: "settings", path: "system.system.networkProxy.useSystemCA" },
+          defaultValue: false,
         },
         {
           key: "neteaseRealIp",

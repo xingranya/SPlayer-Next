@@ -169,6 +169,7 @@ export const defaultSystemConfig: SystemConfig = {
       protocol: "off",
       host: "127.0.0.1",
       port: 7890,
+      useSystemCA: false,
     },
     neteaseScrobbleEnabled: false,
     neteaseScrobbleMode: "legacy",

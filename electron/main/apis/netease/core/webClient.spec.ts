@@ -47,7 +47,10 @@ const api = vi.hoisted(() => ({
   listenerCount: (_event: string): number => 0,
 }));
 
-vi.mock("@main/utils/proxy", () => ({ getNetworkProxyUrl: () => null }));
+vi.mock("@main/utils/proxy", () => ({
+  applySessionProxy: async (ses: { setProxy: (cfg: unknown) => Promise<void> }) =>
+    ses.setProxy({ mode: "direct" }),
+}));
 vi.mock("@main/utils/logger", () => ({ neteaseLog: { warn: vi.fn() } }));
 vi.mock("./crypto", () => ({
   weapi: (data: Record<string, unknown>) => ({ params: JSON.stringify(data), encSecKey: "test" }),
