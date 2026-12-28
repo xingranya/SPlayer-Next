@@ -35,6 +35,8 @@ const config = reactive<DesktopLyricSettings>({
   animation: true,
   alwaysOnTop: true,
   locked: false,
+  hideOnPause: false,
+  hideOnPauseDelayMs: 2000,
   useCSSDrag: false,
 });
 

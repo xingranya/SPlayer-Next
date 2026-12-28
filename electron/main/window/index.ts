@@ -27,6 +27,7 @@ export {
   applyDesktopLyricLock,
   toggleDesktopLyricLock,
   applyDesktopLyricAlwaysOnTop,
+  applyDesktopLyricHideOnPause,
   applyDesktopLyricUnlockButtonBounds,
   applyDesktopLyricHeight,
   applyDesktopLyricLayout,

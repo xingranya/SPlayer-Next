@@ -1562,6 +1562,14 @@
       "label": "Lock Window",
       "description": "Make window click-through and non-draggable"
     },
+    "desktopLyricHideOnPause": {
+      "label": "Hide When Paused",
+      "description": "Automatically hide desktop lyrics when playback is paused or stopped, and show them again on resume"
+    },
+    "desktopLyricHideOnPauseDelayMs": {
+      "label": "Hide Delay",
+      "description": "Delay before hiding after pause to avoid flickering during track switches or brief buffering"
+    },
     "desktopLyricUseCSSDrag": {
       "label": "Enable CSS Drag",
       "description": "Enable CSS-based drag, recommended for Wayland environments"

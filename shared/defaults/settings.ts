@@ -63,6 +63,8 @@ export const defaultSystemConfig: SystemConfig = {
     animation: true,
     alwaysOnTop: true,
     locked: false,
+    hideOnPause: false,
+    hideOnPauseDelayMs: 2000,
     useCSSDrag: false,
   },
   dynamicIsland: {

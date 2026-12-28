@@ -7,6 +7,7 @@ import { store } from "@main/store";
 import { broadcast } from "@main/utils/broadcast";
 import { isLinux, isWin } from "@main/utils/config";
 import { isAppQuitting } from "@main/utils/lifecycle";
+import * as nowPlaying from "@main/services/nowPlaying";
 import type { DesktopLyricUnlockButtonBounds } from "@shared/types/window";
 import type { DesktopLyricOrientation } from "@shared/types/settings";
 
@@ -40,6 +41,11 @@ let cursorPollTimer: NodeJS.Timeout | null = null;
 let lastCursorInside = false;
 let unlockButtonBounds: DesktopLyricUnlockButtonBounds | null = null;
 let mouseEventsIgnored = false;
+/** 是否因播放暂停而被临时隐藏（独立于用户打开开关） */
+let hiddenByPause = false;
+let hideOnPauseTimer: NodeJS.Timeout | null = null;
+let unsubPlayState: (() => void) | null = null;
+let isWindowReady = false;
 
 const isCursorInsideBounds = (): boolean => {
   if (!desktopLyricWindow || desktopLyricWindow.isDestroyed()) return false;
@@ -107,6 +113,107 @@ const stopCursorPolling = (): void => {
     clearInterval(cursorPollTimer);
     cursorPollTimer = null;
   }
+};
+
+/** 清理暂停自动隐藏定时器 */
+const clearHideOnPauseTimer = (): void => {
+  if (hideOnPauseTimer) {
+    clearTimeout(hideOnPauseTimer);
+    hideOnPauseTimer = null;
+  }
+};
+
+/**
+ * 从暂停隐藏状态无焦点恢复显示，并补推最新播放位置快照
+ * @param win - 桌面歌词窗口实例
+ */
+const showFromPauseHide = (win: BrowserWindow): void => {
+  hiddenByPause = false;
+  win.showInactive();
+  win.setAlwaysOnTop(store.get("desktopLyric").alwaysOnTop, "screen-saver");
+  startCursorPolling();
+  if (!win.webContents.isDestroyed()) {
+    const snap = nowPlaying.snapshot();
+    win.webContents.send("nowPlaying:position-sync", {
+      position: snap.position,
+      playing: snap.playing,
+      state: snap.state,
+      speed: snap.speed,
+      sendTimestamp: snap.sendTimestamp,
+    });
+  }
+};
+
+/** 在满足暂停自动隐藏条件时调度延迟隐藏 */
+const scheduleHideOnPause = (): void => {
+  const win = getDesktopLyricWindow();
+  if (!win || !isWindowReady || hiddenByPause || hideOnPauseTimer) return;
+  const config = store.get("desktopLyric");
+  if (!config.hideOnPause || nowPlaying.snapshot().playing) return;
+  const delayMs = Math.max(
+    0,
+    Number.isFinite(config.hideOnPauseDelayMs) ? config.hideOnPauseDelayMs : 0,
+  );
+  hideOnPauseTimer = setTimeout(() => {
+    hideOnPauseTimer = null;
+    const currentWin = getDesktopLyricWindow();
+    const currentConfig = store.get("desktopLyric");
+    if (!currentWin || !currentConfig.hideOnPause || nowPlaying.snapshot().playing) return;
+    hiddenByPause = true;
+    stopCursorPolling();
+    currentWin.hide();
+  }, delayMs);
+};
+
+/**
+ * 响应播放状态切换，调度或取消暂停自动隐藏
+ * @param isPlaying - 当前是否正在播放
+ */
+const handlePlayStateChange = (isPlaying: boolean): void => {
+  const win = getDesktopLyricWindow();
+  if (!win) return;
+  if (isPlaying) {
+    clearHideOnPauseTimer();
+    if (hiddenByPause && isWindowReady) {
+      showFromPauseHide(win);
+    }
+    return;
+  }
+  if (!isWindowReady) return;
+  if (store.get("desktopLyric").hideOnPause) {
+    scheduleHideOnPause();
+  }
+};
+
+/** 根据最新桌面歌词配置同步暂停自动隐藏状态 */
+export const applyDesktopLyricHideOnPause = (): void => {
+  const win = getDesktopLyricWindow();
+  if (!win) {
+    clearHideOnPauseTimer();
+    hiddenByPause = false;
+    return;
+  }
+  if (!isWindowReady) return;
+  const config = store.get("desktopLyric");
+  if (!config.hideOnPause) {
+    clearHideOnPauseTimer();
+    if (hiddenByPause) {
+      showFromPauseHide(win);
+    }
+    return;
+  }
+  if (nowPlaying.snapshot().playing) {
+    clearHideOnPauseTimer();
+    if (hiddenByPause) {
+      showFromPauseHide(win);
+    }
+    return;
+  }
+  if (hiddenByPause) return;
+  if (hideOnPauseTimer) {
+    clearHideOnPauseTimer();
+  }
+  scheduleHideOnPause();
 };
 
 /** 保存窗口状态 */
@@ -272,13 +379,18 @@ export const applyDesktopLyricLayout = (
   saveWindowState();
 };
 
-/** 创建桌面歌词窗口，如果窗口已存在则显示并聚焦 */
+/** 创建桌面歌词窗口，如果窗口已存在则按当前显示状态处理 */
 export const createDesktopLyricWindow = (): BrowserWindow => {
   if (desktopLyricWindow && !desktopLyricWindow.isDestroyed()) {
-    desktopLyricWindow.show();
-    desktopLyricWindow.focus();
+    if (!hiddenByPause) {
+      desktopLyricWindow.show();
+      desktopLyricWindow.focus();
+    }
     return desktopLyricWindow;
   }
+  clearHideOnPauseTimer();
+  hiddenByPause = false;
+  isWindowReady = false;
   const config = store.get("desktopLyric");
   const saved = store.get("windowStates.desktopLyric");
   currentOrientation = config.orientation ?? "horizontal";
@@ -349,13 +461,23 @@ export const createDesktopLyricWindow = (): BrowserWindow => {
   });
 
   desktopLyricWindow.once("ready-to-show", () => {
-    if (!desktopLyricWindow) return;
+    if (!desktopLyricWindow || desktopLyricWindow.isDestroyed()) return;
+    isWindowReady = true;
     const b = desktopLyricWindow.getBounds();
     cachedSize.width = b.width;
     cachedSize.height = b.height;
+    const currentConfig = store.get("desktopLyric");
+    if (currentConfig.hideOnPause && !nowPlaying.snapshot().playing) {
+      hiddenByPause = true;
+      return;
+    }
     desktopLyricWindow.show();
-    desktopLyricWindow.setAlwaysOnTop(config.alwaysOnTop, "screen-saver");
+    desktopLyricWindow.setAlwaysOnTop(currentConfig.alwaysOnTop, "screen-saver");
     startCursorPolling();
+  });
+
+  unsubPlayState = nowPlaying.onPlayStateChangeEvent(({ playing }) => {
+    handlePlayStateChange(playing);
   });
 
   if (config.locked) {
@@ -380,6 +502,11 @@ export const createDesktopLyricWindow = (): BrowserWindow => {
 
   /** 窗口关闭事件 */
   desktopLyricWindow.on("closed", () => {
+    clearHideOnPauseTimer();
+    hiddenByPause = false;
+    isWindowReady = false;
+    unsubPlayState?.();
+    unsubPlayState = null;
     stopCursorPolling();
     unlockButtonBounds = null;
     mouseEventsIgnored = false;

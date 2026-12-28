@@ -144,6 +144,24 @@ const desktopLyricSection: SettingSection = {
       defaultValue: false,
     },
     {
+      key: "desktopLyricHideOnPause",
+      type: "switch",
+      binding: { store: "settings", path: "system.desktopLyric.hideOnPause" },
+      defaultValue: false,
+      children: [
+        {
+          key: "desktopLyricHideOnPauseDelayMs",
+          type: "slider",
+          binding: { store: "settings", path: "system.desktopLyric.hideOnPauseDelayMs" },
+          min: 0,
+          max: 10000,
+          step: 500,
+          defaultValue: 2000,
+          marks: { 0: "0", 2000: "2s", 5000: "5s", 10000: "10s" },
+        },
+      ],
+    },
+    {
       key: "desktopLyricUseCSSDrag",
       type: "switch",
       binding: { store: "settings", path: "system.desktopLyric.useCSSDrag" },

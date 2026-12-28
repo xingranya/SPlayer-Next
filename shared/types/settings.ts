@@ -142,6 +142,10 @@ export interface DesktopLyricSettings {
   alwaysOnTop: boolean;
   /** 锁定：鼠标穿透、禁止拖动 */
   locked: boolean;
+  /** 播放暂停时自动隐藏 */
+  hideOnPause: boolean;
+  /** 播放暂停后自动隐藏的延迟时间（毫秒） */
+  hideOnPauseDelayMs: number;
   /** 是否使用原生CSS窗口拖动 */
   useCSSDrag: boolean;
 }

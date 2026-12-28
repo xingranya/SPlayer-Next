@@ -21,6 +21,8 @@ type NowPlayingEvents = {
   "lyric-offset-change": [NowPlayingLyricOffsetSync];
   /** 当前曲目喜欢状态变化 */
   "like-state-change": [{ liked: boolean }];
+  /** 播放状态变化 */
+  "play-state-change": [{ playing: boolean; state: PlayerState }];
 };
 
 /** 当前歌曲轻量信息 */
@@ -95,6 +97,8 @@ let currentOffsetKey = "";
  */
 export const update = (track: Track | null, lyric: LyricLine[], source: LyricData): void => {
   const trackChanged = (currentTrack?.id ?? null) !== (track?.id ?? null);
+  const prevPlaying = playing;
+  const prevState = playState;
   currentTrack = track;
   currentLyric = lyric;
   currentSource = source;
@@ -111,6 +115,9 @@ export const update = (track: Track | null, lyric: LyricLine[], source: LyricDat
     lastPosition = 0;
     lastPositionAt = Date.now();
     pendingTransition = null;
+  }
+  if (prevPlaying !== playing || prevState !== playState) {
+    emitter.emit("play-state-change", { playing, state: playState });
   }
   if (trackChanged) {
     emitter.emit("track-change", { track });
@@ -138,6 +145,8 @@ export const update = (track: Track | null, lyric: LyricLine[], source: LyricDat
  * @param isPlaying - 是否处于播放态
  */
 export const onPosition = (positionMs: number, isPlaying: boolean): void => {
+  const prevPlaying = playing;
+  const prevState = playState;
   lastPosition = positionMs;
   lastPositionAt = Date.now();
   playing = isPlaying;
@@ -149,6 +158,9 @@ export const onPosition = (positionMs: number, isPlaying: boolean): void => {
     speed: playSpeed,
     sendTimestamp: lastPositionAt,
   });
+  if (prevPlaying !== playing || prevState !== playState) {
+    emitter.emit("play-state-change", { playing, state: playState });
+  }
 };
 
 /**
@@ -156,16 +168,25 @@ export const onPosition = (positionMs: number, isPlaying: boolean): void => {
  * @param state - 引擎播放状态（idle/loading/playing/paused/stopped）
  */
 export const onPlayStateChange = (state: PlayerState): void => {
+  const prevPlaying = playing;
+  const prevState = playState;
   playState = state;
   playing = state === "playing";
+  const now = Date.now();
+  if (playing && !prevPlaying) {
+    lastPositionAt = now;
+  }
   emitter.emit("position-sync", {
     position: lastPosition,
     playing,
     state,
     speed: playSpeed,
     // 暂停态接收端不补偿延迟，恢复态不能用陈旧时间戳，故取当前时刻
-    sendTimestamp: Date.now(),
+    sendTimestamp: now,
   });
+  if (prevPlaying !== playing || prevState !== playState) {
+    emitter.emit("play-state-change", { playing, state });
+  }
 };
 
 /**
@@ -308,4 +329,16 @@ export const onLikeStateChangeEvent = (
 ): (() => void) => {
   emitter.on("like-state-change", listener);
   return () => emitter.off("like-state-change", listener);
+};
+
+/**
+ * 订阅播放状态变化
+ * @param listener - 状态变更回调
+ * @returns 取消订阅函数
+ */
+export const onPlayStateChangeEvent = (
+  listener: (data: { playing: boolean; state: PlayerState }) => void,
+): (() => void) => {
+  emitter.on("play-state-change", listener);
+  return () => emitter.off("play-state-change", listener);
 };

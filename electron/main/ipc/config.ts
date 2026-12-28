@@ -25,6 +25,7 @@ import {
   applyMainWindowZoom,
   applyDesktopLyricLock,
   applyDesktopLyricAlwaysOnTop,
+  applyDesktopLyricHideOnPause,
   applyDynamicIslandAlwaysOnTop,
   applyDynamicIslandSnapCentered,
   applyDynamicIslandNotchFusion,
@@ -146,6 +147,11 @@ const applyConfigChange = (
     case "desktopLyric.alwaysOnTop":
       applyDesktopLyricAlwaysOnTop(value as boolean);
       break;
+    case "desktopLyric":
+    case "desktopLyric.hideOnPause":
+    case "desktopLyric.hideOnPauseDelayMs":
+      applyDesktopLyricHideOnPause();
+      break;
     case "dynamicIsland.alwaysOnTop":
       applyDynamicIslandAlwaysOnTop(value as boolean);
       break;
@@ -173,7 +179,7 @@ const applyConfigChange = (
     applySessionsProxy().catch((err) => systemLog.warn("[proxy] apply sessions proxy failed", err));
   }
   // 桌面歌词配置变更广播到所有窗口
-  if (keyPath.startsWith("desktopLyric.")) {
+  if (keyPath === "desktopLyric" || keyPath.startsWith("desktopLyric.")) {
     broadcast("desktopLyric:configChange", store.get("desktopLyric"));
   }
   // 灵动岛配置变更广播到所有窗口
@@ -213,6 +219,7 @@ export const registerConfigIpc = (): void => {
     syncVocalSettings();
     syncUpdateChannel();
     refreshPowerBlocker();
+    applyDesktopLyricHideOnPause();
     return store.store;
   });
 
@@ -224,6 +231,7 @@ export const registerConfigIpc = (): void => {
     syncVocalSettings();
     syncUpdateChannel();
     refreshPowerBlocker();
+    applyDesktopLyricHideOnPause();
     return store.store;
   });
 

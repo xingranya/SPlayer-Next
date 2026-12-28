@@ -1562,6 +1562,14 @@
       "label": "锁定窗口",
       "description": "锁定后鼠标点击将穿透到下层窗口，无法拖动"
     },
+    "desktopLyricHideOnPause": {
+      "label": "暂停时自动隐藏",
+      "description": "播放暂停或停止后自动隐藏桌面歌词，恢复播放时重新显示"
+    },
+    "desktopLyricHideOnPauseDelayMs": {
+      "label": "隐藏延迟",
+      "description": "暂停后等待一段时间再隐藏，避免切歌或短暂缓冲时闪烁"
+    },
     "desktopLyricUseCSSDrag": {
       "label": "使用 CSS 拖拽",
       "description": "使用 CSS -webkit-app-region 拖拽，在 Wayland 环境建议启用"
