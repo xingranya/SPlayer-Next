@@ -196,16 +196,21 @@ onBeforeUnmount(() => {
 <style scoped>
 .scroll-wrapper {
   width: 100%;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  overflow-x: clip;
+  overflow-y: visible;
   white-space: nowrap;
-  text-align: left;
 }
 /* 未溢出时根据锚定方向对齐短文本；溢出时强制左对齐，让滚动从头开始 */
 .scroll-wrapper[data-anchor="right"]:not(.is-overflow) {
-  text-align: right;
+  justify-content: flex-end;
 }
 .scroll-content {
-  display: inline-block;
+  display: block;
+  flex: 0 0 auto;
+  width: max-content;
   pointer-events: auto;
   will-change: transform;
 }

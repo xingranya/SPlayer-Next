@@ -8,6 +8,7 @@ import IconSkipForward from "~icons/lucide/skip-forward";
 import IconPlay from "~icons/lucide/play";
 import IconPause from "~icons/lucide/pause";
 import TaskbarLyricLine from "./components/TaskbarLyricLine.vue";
+import { computeTaskbarLyricTypography, SECONDARY_FONT_SCALE } from "./typography";
 import { pickPrimaryIndex } from "lyric-kit";
 import { useNowPlayingSync } from "@windows/shared/composables/useNowPlayingSync";
 import { formatArtists } from "@shared/utils/track";
@@ -59,7 +60,7 @@ const measureTargetTextWidth = (element: HTMLElement): number => {
   const currentFontSize = Number.parseFloat(getComputedStyle(line).fontSize);
   const targetFontSize =
     line.dataset.role === "secondary"
-      ? typography.value.fontSize * 0.82
+      ? typography.value.fontSize * SECONDARY_FONT_SCALE
       : typography.value.fontSize;
   if (!Number.isFinite(currentFontSize) || currentFontSize <= 0) return element.scrollWidth;
   return element.scrollWidth * (targetFontSize / currentFontSize);
@@ -200,23 +201,18 @@ const items = computed<RenderItem[]>(() => {
   return list;
 });
 
-const typography = computed(() => {
-  const lineUnits = config.doubleLine ? 1.82 : 1;
-  const requestedHeight = config.fontSize * 1.4 * lineUnits;
-  const verticalInset = Math.min(4, Math.max(1, (layoutHeight.value - requestedHeight) / 2));
-  return {
-    verticalInset,
-    fontSize: Math.min(
-      config.fontSize,
-      (layoutHeight.value - verticalInset * 2) / (1.4 * lineUnits),
-    ),
-  };
-});
+const typography = computed(() =>
+  computeTaskbarLyricTypography({
+    layoutHeight: layoutHeight.value,
+    fontSize: config.fontSize,
+    doubleLine: config.doubleLine,
+  }),
+);
 
 const rootStyle = computed(() => ({
   "--tbl-font-size": `${typography.value.fontSize}px`,
   "--tbl-vertical-inset": `${typography.value.verticalInset}px`,
-  lineHeight: 1.4,
+  lineHeight: typography.value.lineHeight,
   fontWeight: config.fontWeight,
   fontFamily: config.fontFamily || undefined,
 }));
